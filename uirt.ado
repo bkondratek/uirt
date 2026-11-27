@@ -6527,8 +6527,7 @@ mata:
 				Nik_obs_collapsed 		= *collapse_cats_results[6]
 				PSk_collapsed 			= *collapse_cats_results[7]
 				Eik_Jacobian_collapsed	= *collapse_cats_results[8]
-				PSk_Jacobian_collapsed	= *collapse_cats_results[9]
-				
+				PSk_Jacobian_collapsed	= *collapse_cats_results[9]				
 				
 				sx2_observed_counts_results = sx2_observed_counts(item_indx[i], Nik_obs_collapsed, score_range, S, point_Uigc, point_Fg)
 				Oik = *sx2_observed_counts_results[1]
@@ -7018,8 +7017,14 @@ mata:
 
 			idx = (i<j ? i : j)
 			w = Nik[idx::idx+1]
-			Eik[idx] = (Eik[idx::idx+1]'*w)/sum(w)
 			Nik[idx] = sum(w)
+			if(Nik[idx]>0){ 
+				Eik[idx] = (Eik[idx::idx+1]'*w)/sum(w)
+			}
+			else{ 
+				Eik[idx] = 0 //obs score collapsing edge case for Nik=0 in both groups being collapsed
+			}
+			
 			score_range[idx,2] = score_range[idx+1,2]
 
 			if (idx+2<=rows(Eik)) {
