@@ -2164,34 +2164,38 @@ mata:
 		N_gr	= G.n
 		I		= Q.n
 
-		long_final_estimates=create_long_vector(Q,G,"pars")
-		N_par= rows(long_final_estimates)
+		cns = create_long_vector(Q,G,"cns")
+		N_par = rows(cns)
+		free_idx = select(1::N_par, cns:==0)
+		N_free = rows(free_idx)
 		Cns_matrix=create_long_Cns_matrix(Q,G)
 
-		long_obsdata_Score_crosspr	= J(N_par,N_par,0)
+		long_obsdata_Score_crosspr = J(N_free,N_free,0)
 
 		class ITEMS scalar Qg
 		class GROUPS scalar Gg
-		for(g=1;g<=N_gr;g++){
+		n_par_i = Q.get(Q.n_par,.)
+		item_in_group = Q.get(Q.g_tot,.):>0
+		for(g=1;g<=N_gr & N_free>0;g++){
 
-			N_par_g			=	2
-			range_start		=	(g-1)*2+1
-			range_stop		=	range_start+2-1
-			par_range_g		=	(range_start::range_stop)
-			range_start		= N_gr*2+1
-
+			// Map this group's scores to the free parameters in long vector order.
+			in_group = J(N_par,1,0)
+			in_group[(2*g-1)::(2*g)] = (1\1)
+			range_start = N_gr*2+1
 			for(i=1;i<=I;i++){
-				range_stop=range_start+Q.get(Q.n_par,i)-1
-				if(Q.get(Q.g_tot,i)[g]:>0){
-					par_range_g	=	par_range_g\(range_start::range_stop)
-					N_par_g=N_par_g+(range_stop-range_start+1)
+				range_stop = range_start+n_par_i[i]-1
+				if(item_in_group[i,g]){
+					in_group[range_start::range_stop] = J(n_par_i[i],1,1)
 				}
 				range_start=range_stop+1
 			}
+			free_g = select(1::N_free, in_group[free_idx])
+			if(rows(free_g)==0) continue
 
 			Fg = *point_Fg[g]
 
-			itemselectrange_g=select((1::I),Q.get(Q.g_tot,.)[.,g]:>0)
+			// Fixed items still contribute to the posterior.
+			itemselectrange_g=select((1::I),item_in_group[.,g])
 
 			Qg=cloneQ(selectQ(Q,Q.get(Q.names,itemselectrange_g)))
 			Gg=cloneG(selectG(G,g))
@@ -2207,27 +2211,28 @@ mata:
 			PXk_Uj = PXk_Uj :/ rowsum(PXk_Uj)
 			theta =  rowsum(PXk_Uj :* Gg.get(Gg.X_k,.))
 
-			crossme_g	= J(rows(theta),N_par_g,0)
-
-			range_start		=	1
-			range_stop		=	range_start+2-1
-			X1				=	(1-Cns_DIST_g[1]):*(theta:-DIST_g[1]):/DIST_g[2]^2
-			X2				=	(1-Cns_DIST_g[2]):*( (theta:-DIST_g[1]):*(theta:-DIST_g[1]):-DIST_g[2]^2 ):/DIST_g[2]^3
-			crossme_g[.,range_start..range_stop] 	= X1,X2
+			crossme_g = J(rows(theta),rows(free_g),0)
+			range_start = 1
+			if(Cns_DIST_g[1]==0){
+				crossme_g[.,range_start] = (theta:-DIST_g[1]):/DIST_g[2]^2
+				range_start++
+			}
+			if(Cns_DIST_g[2]==0){
+				crossme_g[.,range_start] = ( (theta:-DIST_g[1]):*(theta:-DIST_g[1]):-DIST_g[2]^2 ):/DIST_g[2]^3
+				range_start++
+			}
 
 			I_g=Qg.n
-			range_start			= range_stop+1
 			for(i=1;i<=I_g;i++){
 
-				range_stop=range_start+Qg.get(Qg.n_par,i)-1
-
 				if(Qg.get(Qg.n_cns,i)<Qg.get(Qg.n_par,i)){
+					cns_i=Qg.get(Qg.cns,i)
+					free_i=selectindex(cns_i':==0)
 
 					//2plm
 					if(Qg.get(Qg.m_curr,i)=="2plm"){
 
 						pars_i=Qg.get(Qg.pars,i)
-						cns_i=Qg.get(Qg.cns,i)
 						model_i=("2plm","2")
 
 						a = pars_i[1]
@@ -2248,14 +2253,13 @@ mata:
 							}
 						}
 
-						crossme_g[.,range_start..range_stop] 	= X1,X2
+						Score_ij = X1,X2
 					}
 
 					//3plm
 					if(Qg.get(Qg.m_curr,i)=="3plm"){
 
 						pars_i=Qg.get(Qg.pars,i)
-						cns_i=Qg.get(Qg.cns,i)
 						model_i=("3plm","2")
 
 						a = pars_i[1]
@@ -2282,7 +2286,7 @@ mata:
 							}
 						}
 
-						crossme_g[.,range_start..range_stop] 	= X1,X2,X3
+						Score_ij = X1,X2,X3
 					}
 
 					//grm
@@ -2290,7 +2294,6 @@ mata:
 
 						n_cat=Qg.get(Qg.n_cat,i)
 						pars_i=Qg.get(Qg.pars,i)
-						cns_i=Qg.get(Qg.cns,i)
 						model_i=("grm",strofreal(Qg.get(Qg.n_cat,i)))
 
 						Pij_0c						=	f_Pitem_theta_0c(pars_i,model_i,theta)
@@ -2329,13 +2332,6 @@ mata:
 							}
 							Score_ij[ord_c,1]					=	( 1 :/ Pij_0c[ord_c,c] ) :* (X_b_starxP_starxQ_star[ord_c,c] :- X_b_starxP_starxQ_star[ord_c,c+1])
 						}
-						for(c=1;c<=n_cat;c++){
-							if(cns_i[c]){
-								Score_ij[.,c]=J(rows(theta),1,0)
-							}
-						}
-
-						crossme_g[.,range_start..range_stop] 	= Score_ij
 					}
 
 					//gpcm|pcm
@@ -2343,7 +2339,6 @@ mata:
 
 						n_cat=Qg.get(Qg.n_cat,i)
 						pars_i=Qg.get(Qg.pars,i)
-						cns_i=Qg.get(Qg.cns,i)
 						model_i=("gpcm",strofreal(Qg.get(Qg.n_cat,i)))
 
 						Pij_0c	=	f_Pitem_theta_0c(pars_i,model_i,theta)
@@ -2387,31 +2382,22 @@ mata:
 							}
 							Score_ij[.,1]				= 	(1/a) :* Score_ij[.,1]
 						}
-						for(c=1;c<=n_cat;c++){
-							if(cns_i[c]){
-								Score_ij[.,c]=J(rows(theta),1,0)
-							}
-						}
-
-						crossme_g[.,range_start..range_stop] 	= Score_ij
-
 					}
 
+					range_stop = range_start+rows(free_i)-1
+					crossme_g[.,range_start..range_stop] = Score_ij[.,free_i']
+					range_start = range_stop+1
 				}
-
-				range_start=range_stop+1
 			}
 
-			for(j=1;j<=rows(Fg);j++){
-				long_obsdata_Score_crosspr[par_range_g,par_range_g']=long_obsdata_Score_crosspr[par_range_g,par_range_g'] :+ (cross(crossme_g[j,.],crossme_g[j,.]):*  Fg[j])
-			}
+			// Fg is the frequency of each distinct response pattern.
+			long_obsdata_Score_crosspr[free_g,free_g'] = long_obsdata_Score_crosspr[free_g,free_g'] :+ cross(crossme_g,Fg,crossme_g)
 		}
 
 		// Invert only free parameters on the estimation scale, before PCM rescaling.
-		free_idx = select(1::N_par, create_long_vector(Q,G,"cns"):==0)
 		V = J(N_par,N_par,0)
-		if(rows(free_idx)){
-			V[free_idx,free_idx'] = invsym(long_obsdata_Score_crosspr[free_idx,free_idx'])
+		if(N_free){
+			V[free_idx,free_idx'] = invsym(long_obsdata_Score_crosspr)
 		}
 
 		// rescaling if pcm
