@@ -2085,39 +2085,7 @@ mata:
 
 //MATRICES
 	eret_b			= create_long_vector(Q, G, "pars")'
-	eret_b_colnames	= J(2,cols(eret_b),"")
-	range_start=1
-	for(g=1;g<=G.n;g++){
-			range_stop=range_start+2-1
-			eret_b_colnames[1,range_start..range_stop]=J(1,2,"group_"+strofreal(G.get(G.val,g)))
-			eret_b_colnames[2,range_start..range_stop]=("mean_theta","sd_theta")
-			range_start=range_stop+1
-	}
-	for(i=1;i<=Q.n;i++){
-		inpar=Q.get(Q.n_par,i)
-		range_stop=range_start+inpar-1
-		eret_b_colnames[1,range_start..range_stop]=J(1,inpar,Q.get(Q.names,i))
-		model_i=Q.get(Q.m_curr,i)
-		if(model_i=="1plm"){
-			eret_b_colnames[2,range_start..range_stop]=model_i:+("_b")
-		}
-		if(model_i=="2plm"){
-			eret_b_colnames[2,range_start..range_stop]=model_i:+("_a","_b")
-		}
-		if(model_i=="3plm"){
-			eret_b_colnames[2,range_start..range_stop]=model_i:+("_a","_b","_c")
-		}
-		if(model_i=="pcm"){
-			eret_b_colnames[2,range_start..range_stop]=model_i:+("_a",("_b":+strofreal(1..inpar-1)))
-		}
-		if(model_i=="gpcm"){
-			eret_b_colnames[2,range_start..range_stop]=model_i:+("_a",("_b":+strofreal(1..inpar-1)))
-		}
-		if(model_i=="grm"){
-			eret_b_colnames[2,range_start..range_stop]=model_i:+("_a",("_b":+strofreal(1..inpar-1)))
-		}
-		range_start=range_stop+1
-	}
+	eret_b_colnames = create_long_vector_pars_colnames(Q, G, cols(eret_b))
 
 // parameter matrix
 	st_matrix("b",eret_b)
@@ -2443,33 +2411,8 @@ mata:
 
 		// rescaling if pcm
 		if(sum(Q.get(Q.m_curr,.):=="pcm")>0 & G.get(G.cns,1)[1]==1 & G.get(G.cns,1)[2]==0){
-
-			sel_non3plm=select((1::Q.n) , (Q.get(Q.m_curr,.):!="3plm"))
-			Q.put(Q.pars,sel_non3plm,( Q.get(Q.pars,sel_non3plm)[.,1]*G.get(G.pars,1)[2] , Q.get(Q.pars,sel_non3plm)[.,2..max(Q.get(Q.n_par,sel_non3plm))]/G.get(G.pars,1)[2] ) )
-
-			sel_3plm=select((1::Q.n) , (Q.get(Q.m_curr,.):=="3plm"))
-			if(rows(sel_3plm)){
-				Q.put(Q.pars,sel_3plm,( Q.get(Q.pars,sel_3plm)[.,1]*G.get(G.pars,1)[2] , Q.get(Q.pars,sel_3plm)[.,2..max(Q.get(Q.n_par,sel_3plm))]/G.get(G.pars,1)[2] ) )
-			}
-
-			G.put(G.X_k,.,G.get(G.X_k,.)/G.get(G.pars,1)[2])
-			G.put(G.pars,.,G.get(G.pars,.)/G.get(G.pars,1)[2])
-
-			indexoffirstpcm=min(select((1::Q.n),Q.get(Q.m_curr,.):=="pcm"))
-			indexoffirstpcm=G.n*2+sum(Q.get(Q.n_par,(1::indexoffirstpcm)))-Q.get(Q.n_par,indexoffirstpcm)+1
-
-			Vtemp=V
-			Vtemp[.,2]=V[.,indexoffirstpcm]
-			Vtemp[.,indexoffirstpcm]=V[.,2]*G.get(G.pars,1)[2]
-			V=Vtemp
-			V[2,.]=Vtemp[indexoffirstpcm,.]
-			V[indexoffirstpcm,.]=Vtemp[2,.]*G.get(G.pars,1)[2]
-			Vtemp=J(0,0,.)
-			V=V/G.get(G.pars,1)[2]^2
-
-			G.put(G.cns,1,(1,1))
+			V = rescale_pcm_estimation(Q, G, V)
 			Cns_matrix=create_long_Cns_matrix(Q,G)
-
 		}
 
 		se=sqrt(diagonal(V))
@@ -2687,33 +2630,8 @@ mata:
 
 		// rescaling if pcm
 		if(sum(Q.get(Q.m_curr,.):=="pcm")>0 & G.get(G.cns,1)[1]==1 & G.get(G.cns,1)[2]==0){
-
-			sel_non3plm=select((1::Q.n) , (Q.get(Q.m_curr,.):!="3plm"))
-			Q.put(Q.pars,sel_non3plm,( Q.get(Q.pars,sel_non3plm)[.,1]*G.get(G.pars,1)[2] , Q.get(Q.pars,sel_non3plm)[.,2..max(Q.get(Q.n_par,sel_non3plm))]/G.get(G.pars,1)[2] ) )
-
-			sel_3plm=select((1::Q.n) , (Q.get(Q.m_curr,.):=="3plm"))
-			if(rows(sel_3plm)){
-				Q.put(Q.pars,sel_3plm,( Q.get(Q.pars,sel_3plm)[.,1]*G.get(G.pars,1)[2] , Q.get(Q.pars,sel_3plm)[.,2..max(Q.get(Q.n_par,sel_3plm))]/G.get(G.pars,1)[2] ) )
-			}
-
-			G.put(G.X_k,.,G.get(G.X_k,.)/G.get(G.pars,1)[2])
-			G.put(G.pars,.,G.get(G.pars,.)/G.get(G.pars,1)[2])
-
-			indexoffirstpcm=min(select((1::Q.n),Q.get(Q.m_curr,.):=="pcm"))
-			indexoffirstpcm=G.n*2+sum(Q.get(Q.n_par,(1::indexoffirstpcm)))-Q.get(Q.n_par,indexoffirstpcm)+1
-
-			Vtemp=V
-			Vtemp[.,2]=V[.,indexoffirstpcm]
-			Vtemp[.,indexoffirstpcm]=V[.,2]*G.get(G.pars,1)[2]
-			V=Vtemp
-			V[2,.]=Vtemp[indexoffirstpcm,.]
-			V[indexoffirstpcm,.]=Vtemp[2,.]*G.get(G.pars,1)[2]
-			Vtemp=J(0,0,.)
-			V=V/G.get(G.pars,1)[2]^2
-
-			G.put(G.cns,1,(1,1))
+			V = rescale_pcm_estimation(Q, G, V)
 			Cns_matrix=create_long_Cns_matrix(Q,G)
-
 		}
 
 		se=sqrt(diagonal(V))
@@ -2883,6 +2801,80 @@ mata:
 		return(dif_results)
 	}
 
+	real matrix rescale_pcm_estimation(class ITEMS scalar Q, class GROUPS scalar G, real matrix V){
+
+		indexoffirstpcm = min(select((1::Q.n),Q.get(Q.m_curr,.):=="pcm"))
+		indexoffirstpcm = G.n*2+sum(Q.get(Q.n_par,(1::indexoffirstpcm)))-Q.get(Q.n_par,indexoffirstpcm)+1
+
+		_pars=create_long_vector(Q,G,"pars")
+		_pars_rescaled=_pars
+		N_par = rows(_pars)
+
+		parnames = create_long_vector_pars_colnames(Q, G, N_par)'[.,2]
+		i_mu  = selectindex(strpos(parnames,"mean_theta"):> 0)
+		i_sd  = selectindex(strpos(parnames,"sd_theta"):> 0)
+		idx_a = selectindex(strpos(parnames, "_a") :> 0)
+		idx_b = selectindex(strpos(parnames, "_b") :> 0)
+		idx_c = selectindex(strpos(parnames, "_c") :> 0)
+
+		i_the_sd = min(i_sd)
+		the_sd = _pars[i_the_sd]
+		the_a = _pars[indexoffirstpcm]
+
+		JV = J( N_par, N_par, 0 )
+
+		for(i=1; i<=N_par; i++){
+			if(anyof(i_mu,i)){
+
+				_pars_rescaled[i]	= _pars[i]/the_sd
+
+				JV[i, i]		=  1/the_sd
+				JV[i, i_the_sd]		= -_pars[i] / the_sd^2
+			} else if (anyof(i_sd,i)) {
+
+				_pars_rescaled[i]	= _pars[i]/the_sd
+
+				if (i == i_the_sd) {
+					_pars_rescaled[i] = 1
+				} else  {
+					_pars_rescaled[i]	= _pars[i] / the_sd
+					JV[i, i]		=  1/the_sd
+					JV[i, i_the_sd]		= -_pars[i] / the_sd^2
+				}
+			}
+			 else if (anyof(idx_a,i)) {
+
+				_pars_rescaled[i]	= _pars[i]*the_sd
+
+				 if (i == indexoffirstpcm) {
+					JV[i, i]      	= the_sd
+					JV[i, i_the_sd] = _pars[i]
+				}
+			}
+			 else if (anyof(idx_b,i)) {
+
+				_pars_rescaled[i]	= _pars[i]/the_sd
+
+				JV[i, i]		=  1/the_sd
+				JV[i, i_the_sd]		= -_pars[i] / the_sd^2
+			}
+
+			else if (anyof(idx_c, i)) {
+
+				_pars_rescaled[i] = _pars[i]
+
+				JV[i, i] = 1 // unchanged, keeping original variance
+			}
+		}
+
+		Q.put(Q.pars,.,uncreate_long_vector(Q, G, _pars_rescaled,0))
+		G.put(G.pars,.,uncreate_long_vector(Q, G, _pars_rescaled,1))
+		G.put(G.cns,1,(1,1))
+
+		// Compute transformed covariance
+		V = JV * V * JV'
+		return(V)
+	}
 
 
 	function create_long_vector(_Q, _G, string scalar what){
@@ -2914,6 +2906,49 @@ mata:
 			range_start=range_stop+1
 		}
 		return(long_vector)
+	}
+
+
+	function create_long_vector_pars_colnames(_Q, _G, real scalar n_pars){
+		class ITEMS scalar Q
+		Q=_Q
+		class GROUPS scalar G
+		G=_G
+
+		eret_b_colnames	= J(2,n_pars,"")
+		range_start=1
+		for(g=1;g<=G.n;g++){
+				range_stop=range_start+2-1
+				eret_b_colnames[1,range_start..range_stop]=J(1,2,"group_"+strofreal(G.get(G.val,g)))
+				eret_b_colnames[2,range_start..range_stop]=("mean_theta","sd_theta")
+				range_start=range_stop+1
+		}
+		for(i=1;i<=Q.n;i++){
+			inpar=Q.get(Q.n_par,i)
+			range_stop=range_start+inpar-1
+			eret_b_colnames[1,range_start..range_stop]=J(1,inpar,Q.get(Q.names,i))
+			model_i=Q.get(Q.m_curr,i)
+			if(model_i=="1plm"){
+				eret_b_colnames[2,range_start..range_stop]=model_i:+("_b")
+			}
+			if(model_i=="2plm"){
+				eret_b_colnames[2,range_start..range_stop]=model_i:+("_a","_b")
+			}
+			if(model_i=="3plm"){
+				eret_b_colnames[2,range_start..range_stop]=model_i:+("_a","_b","_c")
+			}
+			if(model_i=="pcm"){
+				eret_b_colnames[2,range_start..range_stop]=model_i:+("_a",("_b":+strofreal(1..inpar-1)))
+			}
+			if(model_i=="gpcm"){
+				eret_b_colnames[2,range_start..range_stop]=model_i:+("_a",("_b":+strofreal(1..inpar-1)))
+			}
+			if(model_i=="grm"){
+				eret_b_colnames[2,range_start..range_stop]=model_i:+("_a",("_b":+strofreal(1..inpar-1)))
+			}
+			range_start=range_stop+1
+		}
+		return(eret_b_colnames)
 	}
 
 
