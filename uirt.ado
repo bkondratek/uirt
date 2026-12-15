@@ -2168,7 +2168,6 @@ mata:
 		N_par = rows(cns)
 		free_idx = select(1::N_par, cns:==0)
 		N_free = rows(free_idx)
-		Cns_matrix=create_long_Cns_matrix(Q,G)
 
 		long_obsdata_Score_crosspr = J(N_free,N_free,0)
 
@@ -2403,8 +2402,8 @@ mata:
 		// rescaling if pcm
 		if(sum(Q.get(Q.m_curr,.):=="pcm")>0 & G.get(G.cns,1)[1]==1 & G.get(G.cns,1)[2]==0){
 			V = rescale_pcm_estimation(Q, G, V)
-			Cns_matrix=create_long_Cns_matrix(Q,G)
 		}
+		Cns_matrix=create_long_Cns_matrix(Q,G)
 
 		se=sqrt(diagonal(V))
 		Q.put(Q.se,.,uncreate_long_vector(Q, G, se,0))
@@ -2431,7 +2430,6 @@ mata:
 
 		long_final_estimates=create_long_vector(Q,G,"pars")
 		N_par=rows(long_final_estimates)
-		Cns_matrix=create_long_Cns_matrix(Q,G)
 
 		// compute Fisher information
 		free_idx = select(1::N_par, create_long_vector(Q,G,"cns"):==0)
@@ -2542,6 +2540,8 @@ mata:
 		// SEM
 		if(errors=="sem"){
 
+			// SEM also needs the constraints on the estimation scale.
+			Cns_matrix=create_long_Cns_matrix(Q,G)
 			crit_sem			= crit_par^0.5
 			long_starti_vector	= J(N_par,1,2)
 			shift_stop			= min(long_starti_vector)+1
@@ -2642,8 +2642,11 @@ mata:
 		}
 
 		// rescaling if pcm
-		if(sum(Q.get(Q.m_curr,.):=="pcm")>0 & G.get(G.cns,1)[1]==1 & G.get(G.cns,1)[2]==0){
+		rescale_pcm = (sum(Q.get(Q.m_curr,.):=="pcm")>0 & G.get(G.cns,1)[1]==1 & G.get(G.cns,1)[2]==0)
+		if(rescale_pcm){
 			V = rescale_pcm_estimation(Q, G, V)
+		}
+		if(errors!="sem" | rescale_pcm){
 			Cns_matrix=create_long_Cns_matrix(Q,G)
 		}
 
@@ -2975,66 +2978,45 @@ mata:
 		class GROUPS scalar G
 		G=_G
 
-		Cns_long_vector=create_long_vector(Q,G,"cns")
-		long_final_estimates=create_long_vector(Q,G,"pars")
-		N_par=rows(long_final_estimates)
+		Cns_long_vector = create_long_vector(Q,G,"cns"):!=0
+		N_par = rows(Cns_long_vector)
 
-		N_gr=G.n
-		I=Q.n
-
-		Cns_matrix_C=J(0,N_par,.)
-		Cns_matrix_R=J(0,1,.)
-		range_start=1
-		for(g=1;g<=N_gr;g++){
-			range_stop=range_start+2-1
-			for(par=range_start;par<=range_stop;par++){
-				if(Cns_long_vector[par]){
-					Cns_matrix_C_par=J(1,N_par,0)
-					Cns_matrix_C_par[par]=1
-					Cns_matrix_C=Cns_matrix_C\Cns_matrix_C_par
-					Cns_matrix_R=Cns_matrix_R\long_final_estimates[par]
+		// The first PCM discrimination has no row. Each later one gives a_first - a_i = 0.
+		is_pcm = Q.get(Q.m_curr,.):=="pcm"
+		if(sum(is_pcm)){
+			n_par_i = Q.get(Q.n_par,.)
+			indexoffirstpcm = 0
+			pos = 2*G.n+1
+			for(i=1;i<=Q.n;i++){
+				if(is_pcm[i]){
+					if(indexoffirstpcm==0){
+						indexoffirstpcm = pos
+						Cns_long_vector[pos] = 0
+					}
+					else{
+						Cns_long_vector[pos] = -1
+					}
 				}
+				pos = pos+n_par_i[i]
 			}
-			range_start=range_stop+1
 		}
-		indexoffirstpcm=0
-		for(i=1;i<=I;i++){
-			Cns_parameters_extract=Q.get(Q.cns,i)
-			range_stop=range_start+cols(Cns_parameters_extract)-1
-			if(Q.get(Q.m_curr,i)=="pcm"){
-				if(indexoffirstpcm==0){
-					indexoffirstpcm=range_start
+
+		// Allocate once, preserving parameter order and the final right-hand-side column.
+		constrained = select(1::N_par, Cns_long_vector:!=0)
+		long_Cns_matrix = J(rows(constrained),N_par+1,0)
+		if(rows(constrained)){
+			long_final_estimates = create_long_vector(Q,G,"pars")
+			for(r=1;r<=rows(constrained);r++){
+				par = constrained[r]
+				long_Cns_matrix[r,par] = Cns_long_vector[par]
+				if(Cns_long_vector[par]==-1){
+					long_Cns_matrix[r,indexoffirstpcm] = 1
 				}
 				else{
-					Cns_matrix_C_par=J(1,N_par,0)
-					Cns_matrix_C_par[indexoffirstpcm]=1
-					Cns_matrix_C_par[range_start]=-1
-					Cns_matrix_C=Cns_matrix_C\Cns_matrix_C_par
-					Cns_matrix_R=Cns_matrix_R\0
-				}
-				for(par=range_start+1;par<=range_stop;par++){
-					if(Cns_long_vector[par]){
-						Cns_matrix_C_par=J(1,N_par,0)
-						Cns_matrix_C_par[par]=1
-						Cns_matrix_C=Cns_matrix_C\Cns_matrix_C_par
-						Cns_matrix_R=Cns_matrix_R\long_final_estimates[par]
-					}
+					long_Cns_matrix[r,N_par+1] = long_final_estimates[par]
 				}
 			}
-			else{
-				for(par=range_start;par<=range_stop;par++){
-					if(Cns_long_vector[par]){
-						Cns_matrix_C_par=J(1,N_par,0)
-						Cns_matrix_C_par[par]=1
-						Cns_matrix_C=Cns_matrix_C\Cns_matrix_C_par
-						Cns_matrix_R=Cns_matrix_R\long_final_estimates[par]
-					}
-				}
-			}
-			range_start=range_stop+1
 		}
-
-		long_Cns_matrix=Cns_matrix_C,Cns_matrix_R
 		return(long_Cns_matrix)
 	}
 
