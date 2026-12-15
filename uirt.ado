@@ -2819,68 +2819,39 @@ mata:
 
 	real matrix rescale_pcm_estimation(class ITEMS scalar Q, class GROUPS scalar G, real matrix V){
 
-		indexoffirstpcm = min(select((1::Q.n),Q.get(Q.m_curr,.):=="pcm"))
-		indexoffirstpcm = G.n*2+sum(Q.get(Q.n_par,(1::indexoffirstpcm)))-Q.get(Q.n_par,indexoffirstpcm)+1
-
 		_pars=create_long_vector(Q,G,"pars")
 		_pars_rescaled=_pars
 		N_par = rows(_pars)
 
 		parnames = create_long_vector_pars_colnames(Q, G, N_par)'[.,2]
-		i_mu  = selectindex(strpos(parnames,"mean_theta"):> 0)
-		i_sd  = selectindex(strpos(parnames,"sd_theta"):> 0)
-		idx_a = selectindex(strpos(parnames, "_a") :> 0)
-		idx_b = selectindex(strpos(parnames, "_b") :> 0)
-		idx_c = selectindex(strpos(parnames, "_c") :> 0)
-
-		i_the_sd = min(i_sd)
+		indexoffirstpcm = min(selectindex(parnames:=="pcm_a"))
+		i_the_sd = min(selectindex(parnames:=="sd_theta"))
 		the_sd = _pars[i_the_sd]
-		the_a = _pars[indexoffirstpcm]
 
-		JV = J( N_par, N_par, 0 )
+		// Each transformed parameter depends only on itself and the reference SD.
+		J_diag = J(N_par,1,0)
+		J_sd = J(N_par,1,0)
 
 		for(i=1; i<=N_par; i++){
-			if(anyof(i_mu,i)){
-
-				_pars_rescaled[i]	= _pars[i]/the_sd
-
-				JV[i, i]		=  1/the_sd
-				JV[i, i_the_sd]		= -_pars[i] / the_sd^2
-			} else if (anyof(i_sd,i)) {
-
-				_pars_rescaled[i]	= _pars[i]/the_sd
-
-				if (i == i_the_sd) {
-					_pars_rescaled[i] = 1
-				} else  {
-					_pars_rescaled[i]	= _pars[i] / the_sd
-					JV[i, i]		=  1/the_sd
-					JV[i, i_the_sd]		= -_pars[i] / the_sd^2
-				}
+			if(i==i_the_sd){
+				_pars_rescaled[i] = 1
 			}
-			 else if (anyof(idx_a,i)) {
-
-				_pars_rescaled[i]	= _pars[i]*the_sd
+			else if(parnames[i]=="mean_theta" | parnames[i]=="sd_theta" | strpos(parnames[i],"_b")){
+				_pars_rescaled[i] = _pars[i]/the_sd
+				J_diag[i] = 1/the_sd
+				J_sd[i] = -_pars[i]/the_sd^2
+			}
+			else if(strpos(parnames[i],"_a")){
+				_pars_rescaled[i] = _pars[i]*the_sd
 
 				// Only the first PCM item carries the common discrimination in V.
 				if (parnames[i] != "pcm_a" | i == indexoffirstpcm) {
-					JV[i, i]      	= the_sd
-					JV[i, i_the_sd] = _pars[i]
+					J_diag[i] = the_sd
+					J_sd[i] = _pars[i]
 				}
 			}
-			 else if (anyof(idx_b,i)) {
-
-				_pars_rescaled[i]	= _pars[i]/the_sd
-
-				JV[i, i]		=  1/the_sd
-				JV[i, i_the_sd]		= -_pars[i] / the_sd^2
-			}
-
-			else if (anyof(idx_c, i)) {
-
-				_pars_rescaled[i] = _pars[i]
-
-				JV[i, i] = 1 // unchanged, keeping original variance
+			else if(strpos(parnames[i],"_c")){
+				J_diag[i] = 1
 			}
 		}
 
@@ -2889,8 +2860,9 @@ mata:
 		G.put(G.pars,.,uncreate_long_vector(Q, G, _pars_rescaled,1))
 		G.put(G.cns,1,(1,1))
 
-		// Compute transformed covariance
-		V = JV * V * JV'
+		// Apply J on the left, then J' on the right using the SD column of J*V.
+		V = (J_diag :* V) :+ J_sd * V[i_the_sd,.]
+		V = (V :* J_diag') :+ V[.,i_the_sd] * J_sd'
 		return(V)
 	}
 
