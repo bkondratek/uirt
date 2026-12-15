@@ -2407,7 +2407,12 @@ mata:
 			}
 		}
 
-		V= invsym(long_obsdata_Score_crosspr)
+		// Invert only free parameters on the estimation scale, before PCM rescaling.
+		free_idx = select(1::N_par, create_long_vector(Q,G,"cns"):==0)
+		V = J(N_par,N_par,0)
+		if(rows(free_idx)){
+			V[free_idx,free_idx'] = invsym(long_obsdata_Score_crosspr[free_idx,free_idx'])
+		}
 
 		// rescaling if pcm
 		if(sum(Q.get(Q.m_curr,.):=="pcm")>0 & G.get(G.cns,1)[1]==1 & G.get(G.cns,1)[2]==0){
@@ -2625,8 +2630,14 @@ mata:
 			}
 		}
 
-		V= invsym(long_completedata_Fisher) * luinv(I(N_par) - long_DM_marix)
-		V=(makesymmetric(V):+makesymmetric(V')):/2
+		// Invert only free parameters on the estimation scale, before PCM rescaling.
+		free_idx = select(1::N_par, create_long_vector(Q,G,"cns"):==0)
+		V = J(N_par,N_par,0)
+		if(rows(free_idx)){
+			V_free = invsym(long_completedata_Fisher[free_idx,free_idx']) *
+				luinv(I(rows(free_idx)) - long_DM_marix[free_idx,free_idx'])
+			V[free_idx,free_idx'] = (makesymmetric(V_free):+makesymmetric(V_free')):/2
+		}
 
 		// rescaling if pcm
 		if(sum(Q.get(Q.m_curr,.):=="pcm")>0 & G.get(G.cns,1)[1]==1 & G.get(G.cns,1)[2]==0){
