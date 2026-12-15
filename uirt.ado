@@ -2868,6 +2868,7 @@ mata:
 		}
 
 		Q.put(Q.pars,.,uncreate_long_vector(Q, G, _pars_rescaled,0))
+		G.put(G.X_k,.,G.get(G.X_k,.)/the_sd)
 		G.put(G.pars,.,uncreate_long_vector(Q, G, _pars_rescaled,1))
 		G.put(G.cns,1,(1,1))
 
