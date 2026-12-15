@@ -2448,41 +2448,62 @@ mata:
 		Cns_matrix=create_long_Cns_matrix(Q,G)
 
 		// compute Fisher information
-		long_completedata_Fisher=J(N_par,N_par,0)
-		range_start=1
+		free_idx = select(1::N_par, create_long_vector(Q,G,"cns"):==0)
+		N_free = rows(free_idx)
+		Fisher_free = J(N_free,N_free,0)
+
+		// Follow the long vector order: group means and SDs, then item parameters.
+		pos = 1
 		for(g=1;g<=N_gr;g++){
-			range_stop		= range_start+2-1
-			total_obs_g		= G.get(G.n_total,g)
-			variance_g		= G.get(G.pars,g)[2]^2
-			long_completedata_Fisher[range_start::range_stop,range_start..range_stop] = ( (total_obs_g/variance_g)*(1-G.get(G.cns,g)[1]) , 0 \ 0 , 2*total_obs_g/variance_g*(1-G.get(G.cns,g)[2]) )
-			range_start		= range_stop+1
+			total_obs_g = G.get(G.n_total,g)
+			variance_g = G.get(G.pars,g)[2]^2
+			info_g = (total_obs_g/variance_g, 2*total_obs_g/variance_g)
+			cns_g = G.get(G.cns,g)
+			for(j=1;j<=2;j++){
+				if(cns_g[j]==0){
+					Fisher_free[pos,pos] = info_g[j]
+					pos++
+				}
+			}
 		}
 
-		e_step_results	= e_step(cloneQ(Q), cloneG(G),point_Uigc,point_Fg)
-		p_ik			= *e_step_results[3]
-		p_ck			= *e_step_results[4]
-		f_ik			= *e_step_results[5]
-
-		for(i=1;i<=I;i++){
-			n_cat = Q.get(Q.n_cat,i)
-			if(n_cat>2){
-				row_p_ck = sum(select(Q.get(Q.n_cat,(1::i)),Q.get(Q.n_cat,(1::i)):>2))-n_cat+1
-				pi_ck=p_ck[(row_p_ck::row_p_ck+n_cat-1),.]
-				Fisher_i=m_step(selectQ(cloneQ(Q),Q.get(Q.names,i)),G.get(G.X_k,.)', f_ik[i,.], p_ik[i,.], pi_ck,1)
+		class ITEMS scalar Qi
+		if(pos<=N_free){
+			// Fixed items still contribute to the posterior in the E-step.
+			e_step_results = e_step(Q, G, point_Uigc, point_Fg)
+			p_ik = *e_step_results[3]
+			p_ck = *e_step_results[4]
+			f_ik = *e_step_results[5]
+			X_k = G.get(G.X_k,.)'
+			row_p_ck = 1
+			for(i=1;i<=I;i++){
+				n_cat = Q.get(Q.n_cat,i)
+				free_i = selectindex(Q.get(Q.cns,i)':==0)
+				if(rows(free_i)){
+					Qi = cloneQ(selectQ(Q,Q.get(Q.names,i)))
+					if(n_cat>2){
+						pi_ck = p_ck[(row_p_ck::row_p_ck+n_cat-1),.]
+						Fisher_i = m_step(Qi, X_k, f_ik[i,.], p_ik[i,.], pi_ck, 1)
+					}
+					else{
+						Fisher_i = m_step(Qi, X_k, f_ik[i,.], p_ik[i,.], p_ck, 1)
+					}
+					block = (pos::pos+rows(free_i)-1)
+					Fisher_free[block,block'] = Fisher_i[free_i,free_i']
+					pos = pos + rows(free_i)
+				}
+				// p_ck includes the categories of fully fixed polytomous items too.
+				if(n_cat>2){
+					row_p_ck = row_p_ck + n_cat
+				}
 			}
-			else{
-				Fisher_i=m_step(selectQ(cloneQ(Q),Q.get(Q.names,i)),G.get(G.X_k,.)', f_ik[i,.], p_ik[i,.], p_ck,1)
-			}
-			range_stop=range_start+cols(Fisher_i)-1
-			long_completedata_Fisher[range_start::range_stop,range_start..range_stop]=Fisher_i
-			range_start=range_stop+1
 		}
 
 		class ITEMS scalar Qpar
 		class GROUPS scalar Gpar
 
 		// REM | CDM
-		if(errors=="rem" |  errors=="cdm" ){
+		if((errors=="rem" | errors=="cdm") & N_free>0){
 			if(errors=="rem"){
 				max_rem_iter = 4
 			}
@@ -2490,51 +2511,45 @@ mata:
 				max_rem_iter = 2
 			}
 
-			long_DM_marix=J(N_par,N_par,0)
+			DM_free = J(N_free,N_free,0)
 			perturbation_rem_vector=(perturbation,-perturbation,2*perturbation,-2*perturbation)
 			multiplyby_rem_vector=(8,-8,-1,1)
 
 			stata("display "+char(34)+"Calculating errors ("+strupper(errors)+"): 0%"+char(34)+" _c")
 			previous_progress=0
 
+			// Reset parameters and quadrature for each perturbation on private copies.
+			Qpar=cloneQ(Q)
+			Gpar=cloneG(G)
 			for(rem_iter=1;rem_iter<=max_rem_iter;rem_iter++){
-				for(par=1;par<=N_par;par++){
+				for(k=1;k<=N_free;k++){
+					current_progress = 100 * (N_free*(rem_iter-1) + k) / (max_rem_iter*N_free)
+					previous_progress = progress(current_progress,previous_progress)
 
-					current_progress	= 100 * ( N_par*(rem_iter-1) + par ) / (max_rem_iter*N_par)
-					previous_progress	= progress(current_progress,previous_progress)
+					par = free_idx[k]
+					long_final_estimates_par = long_final_estimates
+					long_final_estimates_par[par] = long_final_estimates_par[par]+perturbation_rem_vector[rem_iter]
+					Qpar.put(Qpar.pars,.,uncreate_long_vector(Q, G, long_final_estimates_par,0))
+					Gpar.put(Gpar.pars,.,uncreate_long_vector(Q, G, long_final_estimates_par,1))
 
-					if(sum(abs(Cns_matrix[.,par]))==0){
-
-						long_final_estimates_par			= long_final_estimates
-						long_final_estimates_par[par]		= long_final_estimates_par[par]+perturbation_rem_vector[rem_iter]
-
-						Qpar=cloneQ(Q)
-						Qpar.put(Qpar.pars,.,uncreate_long_vector(Q, G, long_final_estimates_par,0))
-
-						Gpar=cloneG(G)
-						Gpar.put(Gpar.pars,.,uncreate_long_vector(Q, G, long_final_estimates_par,1))
-
-						X_k_upd_quad = G.get(G.X_k,.)
-						for(g=1;g<=N_gr;g++){
-							if(g>1-sum(G.get(G.cns,1):==0)){
-								X_k_upd_quad[g,.] 	=(((G.get(G.X_k,g) :- G.get(G.pars,g)[1])/G.get(G.pars,g)[2]):*Gpar.get(Gpar.pars,g)[2]):+Gpar.get(Gpar.pars,g)[1]
-							}
+					X_k_upd_quad = G.get(G.X_k,.)
+					for(g=1;g<=N_gr;g++){
+						if(g>1-sum(G.get(G.cns,1):==0)){
+							X_k_upd_quad[g,.] = (((G.get(G.X_k,g) :- G.get(G.pars,g)[1])/G.get(G.pars,g)[2]):*Gpar.get(Gpar.pars,g)[2]):+Gpar.get(Gpar.pars,g)[1]
 						}
-						Gpar.put(Gpar.X_k,.,X_k_upd_quad)
-
-						em_step_results			= em_step(Qpar, Gpar, point_Uigc,point_Fg  , 0,N_iter_NRF,crit_par)
-
-						long_final_estimates_par_plus1	=create_long_vector(Qpar,Gpar,"pars")
-						long_DM_marix[par,.]				= long_DM_marix[par,.]:+(long_final_estimates_par_plus1':*multiplyby_rem_vector[rem_iter])
-
 					}
+					Gpar.put(Gpar.X_k,.,X_k_upd_quad)
+
+					em_step_results = em_step(Qpar, Gpar, point_Uigc,point_Fg, 0,N_iter_NRF,crit_par)
+					long_final_estimates_par_plus1 = create_long_vector(Qpar,Gpar,"pars")
+					DM_free[k,.] = DM_free[k,.] :+ (long_final_estimates_par_plus1[free_idx]':*multiplyby_rem_vector[rem_iter])
 				}
 			}
 			if(errors=="rem"){
-				long_DM_marix		= long_DM_marix :/ (12*perturbation)
+				DM_free = DM_free :/ (12*perturbation)
 			}
 			if(errors=="cdm"){
-				long_DM_marix		= long_DM_marix :/ (16*perturbation)
+				DM_free = DM_free :/ (16*perturbation)
 			}
 		}
 
@@ -2631,11 +2646,12 @@ mata:
 		}
 
 		// Invert only free parameters on the estimation scale, before PCM rescaling.
-		free_idx = select(1::N_par, create_long_vector(Q,G,"cns"):==0)
 		V = J(N_par,N_par,0)
-		if(rows(free_idx)){
-			V_free = invsym(long_completedata_Fisher[free_idx,free_idx']) *
-				luinv(I(rows(free_idx)) - long_DM_marix[free_idx,free_idx'])
+		if(N_free){
+			if(errors=="sem"){
+				DM_free = long_DM_marix[free_idx,free_idx']
+			}
+			V_free = invsym(Fisher_free) * luinv(I(N_free) - DM_free)
 			V[free_idx,free_idx'] = (makesymmetric(V_free):+makesymmetric(V_free')):/2
 		}
 
