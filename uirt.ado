@@ -2846,7 +2846,8 @@ mata:
 
 				_pars_rescaled[i]	= _pars[i]*the_sd
 
-				 if (i == indexoffirstpcm) {
+				// Only the first PCM item carries the common discrimination in V.
+				if (parnames[i] != "pcm_a" | i == indexoffirstpcm) {
 					JV[i, i]      	= the_sd
 					JV[i, i_the_sd] = _pars[i]
 				}
