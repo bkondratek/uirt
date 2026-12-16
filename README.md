@@ -8,6 +8,8 @@ Stata module to fit unidimensional Item Response Theory models
 
 [Usage examples](#usage-examples)
 
+[Changelog](#changelog)
+
 [Suggested citation](#suggested-citation)
 
 [Acknowledgement](#acknowledgement)
@@ -166,6 +168,29 @@ uirt q*         // fitting the model with defaults
 uirt_sx2 *      // SX2 for all items
 uirt_chi2w *    // chi2W for all items
 ```
+
+
+## Changelog
+
+### 2.3.0 (16 December 2026)
+
+- Corrected the calculation of standard errors and covariances when rescaling PCM estimates.
+  This also corrects the standard errors of discriminations in models combining PCM with other item models.
+- Rescaled the quadrature points used in postestimation, including DIF analysis, to match the reported PCM estimates.
+- Corrected the estimation of the group standard deviation when the group mean is fixed.
+- Sped up the calculation of standard errors for models with many fixed parameters.
+- Added the `checkll` option to recheck apparent decreases in log-likelihood between EM iterations
+  on a finer grid. This additional integration is used only to monitor convergence.
+
+### 2.2.2 (8 August 2025)
+
+- Sped up latent regression conditioning of plausible values with `pvreg()` by using `mixed`
+  in place of `xtmixed` where available and reusing information on predictor combinations.
+- Revised how prior means are drawn at each level of a multilevel model and how conditional
+  prior distributions are rescaled within groups.
+- Revised the MCMC burn-in procedure to allow more draws between regression updates towards the end of burn-in.
+- Added the history of regression coefficient estimates for monitoring convergence of each chain.
+  `uirt` returns it in `e(pvreg_b_hist)` and `uirt_theta` in `r(pvreg_b_hist)`.
 
 
 ## Suggested citation
