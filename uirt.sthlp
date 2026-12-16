@@ -107,7 +107,8 @@
 {synopt:{it:opts:}}{p_end}
 {synopt:{opt a:normal(#,#)}} parameters of normal prior for discrimination parameter {p_end}
 {synopt:{opt b:normal(#,#)}} parameters of normal prior for difficulty parameter {p_end}
-{synopt:{opt c:beta(#,#)}} parameters of beta prior for pseudo-guessing parameter {p_end}
+{synopt:{opt c:beta(#,#)}} parameters of beta prior for pseudo-guessing parameter {synoptset 25 }{p_end}
+{synopt:{opt checkll}} recheck decreases in log-likelihood on a finer grid {p_end}
 
 {syntab:Reporting}{synoptset 25 }
 {synopt:{opt not:able}} suppress coefficient table{p_end}
@@ -240,7 +241,7 @@ Using this option requires fixing parameters of at least one item in order to id
 {pmore}
 {opt slow} is a sub-option of {opt gr:oup()}; it suppresses a speed-up of EM for the multi-group estimation.
 By default, the GH quadrature in {cmd:uirt} is updated within the EM cycle, just after iteration of group parameters is done.
-This speeds-up the convergence of the algorithm but, in some cases, may lead to log-likelihood increase. 
+This speeds-up the convergence of the algorithm but, in some cases, may lead to a decrease in log-likelihood.
 Try using this option if you encounter such a problem in a multi-group model.
 
 
@@ -592,9 +593,13 @@ If this sub-option is skipped all difficulties are estimated without priors.
 {pmore}
 {opt c:beta(#,#)} is used to set parameters ({it:alpha,beta}) of beta prior for pseudo-guessing parameter.
 If this sub-option is skipped all pseudo-guessing parameter are estimated without priors.
+    
+{phang}
+{opt checkll} verifies whether a decrease in log-likelihood between EM iterations is due to moving Gauss-Hermite points.
+Within each group {cmd:uirt} recomputes both log-likelihoods by trapezoidal integration on a common grid of at least 321 points.
+Grid spacing is halved up to three times until the convergence decision is stable.
+Estimation and the reported log-likelihood still use {opt nip()}. The option is ignored when item parameters are estimated with priors.
 
-        
-        
 {dlgtab:Reporting}
 
 {phang}

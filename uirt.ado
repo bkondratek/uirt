@@ -6,7 +6,7 @@
 capture prog drop uirt
 program define uirt, eclass
 version 10
-syntax [varlist] [if] [in] [, GRoup(str asis)  pcm(varlist) gpcm(varlist) GUEssing(str) chi2w(str) sx2(str) icc(str asis) esf(str asis) inf(str asis) PRiors(str) THeta(str) fix(str) init(str) ERRors(str) TRace(numlist integer max=1 >=0 <=2) nip(numlist integer max=1 >=2 <=195) nit(numlist integer max=1 >=0) NINrf(numlist integer max=1 >=0) crit_ll(numlist max=1 >0 <1) crit_par(numlist max=1 >0 <1) NOTable NOHeader SAVingname(namelist max=1) ANegative]
+syntax [varlist] [if] [in] [, GRoup(str asis)  pcm(varlist) gpcm(varlist) GUEssing(str) chi2w(str) sx2(str) icc(str asis) esf(str asis) inf(str asis) PRiors(str) THeta(str) fix(str) init(str) ERRors(str) TRace(numlist integer max=1 >=0 <=2) nip(numlist integer max=1 >=2 <=195) nit(numlist integer max=1 >=0) NINrf(numlist integer max=1 >=0) crit_ll(numlist max=1 >0 <1) crit_par(numlist max=1 >0 <1) NOTable NOHeader SAVingname(namelist max=1) ANegative checkll]
 
 
 
@@ -1051,10 +1051,10 @@ syntax [varlist] [if] [in] [, GRoup(str asis)  pcm(varlist) gpcm(varlist) GUEssi
 		}
 
 
-		m: uirt( "`touse'", "`items'", "`group'", `reference', `estimate_dist', `upd_quad_betw_em', "`errors'",stored_V, pcmlist, gpcmlist, guesslist, `guessing_attempts',`guessing_lrcrit', diflist,`add_theta', eap_names, "`theta_suffix'", `theta_nip', theta_scale, theta_notes, "`savingname'", "`fix_imatrix'", "`init_imatrix'", "`fix_cmatrix'", "`init_dmatrix'", "`fix_dmatrix'", `icc_cleargraphs',`icc_obs', icclist, chi2wlist, chi2w_control, sx2list, sx2_min_freq,`trace',`nip',`nit', `ninrf', `pv', "`pvreg'", `crit_ll', `crit_par', `icc_bins', `icc_pvbin', "`icc_format'",st_local("icc_tw"),icc_colours, icc_prefix_suffix, "`dif_format'",st_local("dif_tw"),dif_colours,`dif_cleargraphs', a_normal_prior, b_normal_prior, c_beta_prior, priorslist,esflist, `esf_bins', "`esf_format'",st_local("esf_tw"),esf_colour, esf_prefix_suffix, `esf_cleargraphs',`esf_obs', `esf_mode', inflist,`inf_mode', st_local("inf_tw"), `inf_ifgr', `check_a' )
+		m: uirt( "`touse'", "`items'", "`group'", `reference', `estimate_dist', `upd_quad_betw_em', "`errors'",stored_V, pcmlist, gpcmlist, guesslist, `guessing_attempts',`guessing_lrcrit', diflist,`add_theta', eap_names, "`theta_suffix'", `theta_nip', theta_scale, theta_notes, "`savingname'", "`fix_imatrix'", "`init_imatrix'", "`fix_cmatrix'", "`init_dmatrix'", "`fix_dmatrix'", `icc_cleargraphs',`icc_obs', icclist, chi2wlist, chi2w_control, sx2list, sx2_min_freq,`trace',`nip',`nit', `ninrf', `pv', "`pvreg'", `crit_ll', `crit_par', `icc_bins', `icc_pvbin', "`icc_format'",st_local("icc_tw"),icc_colours, icc_prefix_suffix, "`dif_format'",st_local("dif_tw"),dif_colours,`dif_cleargraphs', a_normal_prior, b_normal_prior, c_beta_prior, priorslist,esflist, `esf_bins', "`esf_format'",st_local("esf_tw"),esf_colour, esf_prefix_suffix, `esf_cleargraphs',`esf_obs', `esf_mode', inflist,`inf_mode', st_local("inf_tw"), `inf_ifgr', `check_a', "`checkll'"!="" )
 
 		m: stata("ereturn local cmdline "+char(34)+eret_cmdline+char(34))
-		m: eret_cmdstrip=strtrim("uirt `e(depvar)' "+eret_if+" "+eret_in+","+etet_grstrip+" nip(`nip') ninrf(`ninrf') crit_par(`crit_par') crit_ll(`crit_ll') `anegative' "+eret_priorstrip)
+		m: eret_cmdstrip=strtrim("uirt `e(depvar)' "+eret_if+" "+eret_in+","+etet_grstrip+" nip(`nip') ninrf(`ninrf') crit_par(`crit_par') crit_ll(`crit_ll') `anegative' "+eret_priorstrip+" `checkll'")
 		m: stata("ereturn local cmdstrip "+char(34)+eret_cmdstrip+char(34))
 
 *clean up mata objects
@@ -1744,7 +1744,7 @@ mata:
 	}
 
 // THE UIRT
-	void uirt(string scalar touse, string scalar items, string scalar group, real scalar ref, real scalar estimate_dist, real scalar upd_quad_betw_em, string scalar errors, real matrix stored_V, string matrix pcmlist,string matrix gpcmlist, string matrix guesslist, real scalar guessing_attempts, real scalar guessing_lrcrit, string matrix diflist, real scalar add_theta, string matrix eap_names, string scalar theta_suffix, real scalar theta_nip, real matrix theta_scale, string scalar theta_notes, string scalar savingname , string scalar fiximatrix, string scalar initimatrix, string scalar catimatrix, string scalar initdmatrix, string scalar fixdmatrix, real scalar icc_cleargraphs, real scalar icc_obs, string matrix icclist, string matrix fitlist, real matrix chi2w_control, string matrix sx2_fitlist, real scalar sx2_min_freq, real scalar trace, real scalar nip,real scalar nit,real scalar nnirf,real scalar pv,string scalar pvreg, real scalar crit_ll, real scalar crit_par, real scalar icc_bins, real scalar icc_pvbin,string scalar icc_format, string scalar icc_tw, string matrix icc_colours, string matrix icc_prefix_suffix, string scalar dif_format, string scalar dif_tw, string matrix dif_colours, real scalar dif_cleargraphs, real matrix a_normal_prior, real matrix b_normal_prior, real matrix c_beta_prior, string matrix priorslist, string matrix esflist, real scalar esf_bins, string scalar esf_format, string scalar esf_tw, string matrix esf_colour, string matrix esf_prefix_suffix, real scalar esf_cleargraphs, real scalar esf_obs, real scalar esf_mode, string matrix inflist, real scalar inf_mode, string scalar inf_tw, inf_ifgr ,real scalar check_a){
+	void uirt(string scalar touse, string scalar items, string scalar group, real scalar ref, real scalar estimate_dist, real scalar upd_quad_betw_em, string scalar errors, real matrix stored_V, string matrix pcmlist,string matrix gpcmlist, string matrix guesslist, real scalar guessing_attempts, real scalar guessing_lrcrit, string matrix diflist, real scalar add_theta, string matrix eap_names, string scalar theta_suffix, real scalar theta_nip, real matrix theta_scale, string scalar theta_notes, string scalar savingname , string scalar fiximatrix, string scalar initimatrix, string scalar catimatrix, string scalar initdmatrix, string scalar fixdmatrix, real scalar icc_cleargraphs, real scalar icc_obs, string matrix icclist, string matrix fitlist, real matrix chi2w_control, string matrix sx2_fitlist, real scalar sx2_min_freq, real scalar trace, real scalar nip,real scalar nit,real scalar nnirf,real scalar pv,string scalar pvreg, real scalar crit_ll, real scalar crit_par, real scalar icc_bins, real scalar icc_pvbin,string scalar icc_format, string scalar icc_tw, string matrix icc_colours, string matrix icc_prefix_suffix, string scalar dif_format, string scalar dif_tw, string matrix dif_colours, real scalar dif_cleargraphs, real matrix a_normal_prior, real matrix b_normal_prior, real matrix c_beta_prior, string matrix priorslist, string matrix esflist, real scalar esf_bins, string scalar esf_format, string scalar esf_tw, string matrix esf_colour, string matrix esf_prefix_suffix, real scalar esf_cleargraphs, real scalar esf_obs, real scalar esf_mode, string matrix inflist, real scalar inf_mode, string scalar inf_tw, inf_ifgr ,real scalar check_a, real scalar checkll){
 
 		N_iter		=nit
 		N_iter_NRF	=nnirf
@@ -1849,7 +1849,7 @@ mata:
 
 
 // THE EM
-			em_results				= em(Q, G, estimate_dist, N_iter, trace, errors, crit_ll, guessing_attempts, guessing_lrcrit, eap_names, theta_nip, theta_scale, theta_notes, Theta_id, Theta_dup, savingname, point_Uigc, point_Fg  , upd_quad_betw_em, N_iter_NRF, crit_par, check_a)
+			em_results				= em(Q, G, estimate_dist, N_iter, trace, errors, crit_ll, guessing_attempts, guessing_lrcrit, eap_names, theta_nip, theta_scale, theta_notes, Theta_id, Theta_dup, savingname, point_Uigc, point_Fg  , upd_quad_betw_em, N_iter_NRF, crit_par, check_a, checkll)
 			logL					= *em_results[1]
 			long_EMhistory_matrix	= *em_results[2]
 			if_em_converged			= *em_results[3]
@@ -2069,7 +2069,7 @@ mata:
 				N_iter=100
 			}
 
-			dif_results = dif(Q, G, diflist, logL, dif_format, dif_tw, dif_colours , N_iter, crit_ll, theta_nip, Theta_id, Theta_dup, point_Uigc, point_Fg, upd_quad_betw_em, N_iter_NRF, crit_par, eap_names, dif_cleargraphs,check_a)
+			dif_results = dif(Q, G, diflist, logL, dif_format, dif_tw, dif_colours , N_iter, crit_ll, theta_nip, Theta_id, Theta_dup, point_Uigc, point_Fg, upd_quad_betw_em, N_iter_NRF, crit_par, eap_names, dif_cleargraphs,check_a,checkll)
 
 			st_matrix("dif_results",dif_results)
 			st_matrixcolstripe("dif_results", (J(8,1,""),("LR","p-value","P-DIF|GR","P-DIF|GF","E(parR,GR)","E(parF,GR)","E(parR,GF)","E(parF,GF)")'))
@@ -2661,7 +2661,7 @@ mata:
 
 	}
 
-	real matrix dif(_Q, _G ,string colvector diflist, real colvector logL , string scalar dif_format , string scalar dif_tw, string matrix dif_colours, real scalar N_iter, real scalar crit_ll, real scalar theta_nip, real colvector Theta_id, real colvector Theta_dup, pointer matrix point_Uigc, pointer matrix point_Fg, real scalar upd_quad_betw_em, real scalar N_iter_NRF, real scalar crit_par, string matrix eap_names, real scalar dif_cleargraphs, real scalar check_a){
+	real matrix dif(_Q, _G ,string colvector diflist, real colvector logL , string scalar dif_format , string scalar dif_tw, string matrix dif_colours, real scalar N_iter, real scalar crit_ll, real scalar theta_nip, real colvector Theta_id, real colvector Theta_dup, pointer matrix point_Uigc, pointer matrix point_Fg, real scalar upd_quad_betw_em, real scalar N_iter_NRF, real scalar crit_par, string matrix eap_names, real scalar dif_cleargraphs, real scalar check_a, real scalar checkll){
 
 		class ITEMS scalar Q
 		Q=_Q
@@ -2713,7 +2713,7 @@ mata:
 
 			Gdif=cloneG(G)
 
-			em_results				= em(Qdif, Gdif, 0, N_iter, 0, ".", crit_ll, 0 , 1 ,"", theta_nip,J(0,0,.),"", Theta_id, Theta_dup, ".", point_Uigc_dif, point_Fg  , upd_quad_betw_em, N_iter_NRF, crit_par, check_a)
+			em_results				= em(Qdif, Gdif, 0, N_iter, 0, ".", crit_ll, 0 , 1 ,"", theta_nip,J(0,0,.),"", Theta_id, Theta_dup, ".", point_Uigc_dif, point_Fg  , upd_quad_betw_em, N_iter_NRF, crit_par, check_a, checkll)
 
 			Q_DIF_GR.put(Q_DIF_GR.pars,i, Qdif.get(Qdif.pars, I))
 			Q_DIF_GR.put(Q_DIF_GR.m_curr,i, Qdif.get(Qdif.m_curr, I))
@@ -3578,7 +3578,113 @@ mata:
 		}
 	}
 
-	pointer colvector em(_Q, _G, real scalar estimate_dist, real scalar N_iter, real scalar trace, string scalar errors, real scalar crit_ll, real scalar guessing_attempts, real scalar guessing_lrcrit,string matrix eap_names, real scalar theta_nip, real matrix theta_scale, string scalar theta_notes, real colvector Theta_id, real colvector Theta_dup, string scalar savingname, pointer matrix point_Uigc, pointer matrix point_Fg , real scalar upd_quad_betw_em, real scalar N_iter_NRF, real scalar crit_par, real scalar check_a){
+	// Evaluate one end of an EM step on the new nodes of a nested trapezoidal rule.
+	// Use private objects so eE_step() sees the saved parameters and never the live GH grid.
+	real colvector checkll_mass(string colvector names, real colvector cats, string colvector models,
+	                           real matrix pars, real rowvector dist, pointer matrix responses,
+	                           real scalar n, real rowvector x, real scalar h, real scalar first){
+
+		class ITEMS scalar Qg
+		class GROUPS scalar Gg
+		Qg.populate(names)
+		Qg.put(Qg.n_cat,.,cats)
+		Qg.put(Qg.m_curr,.,models)
+		Qg.put(Qg.pars,.,pars)
+		Gg.populate(1)
+		Gg.put(Gg.n_uniq,.,n)
+
+		w = h :* normalden(x,dist[1],dist[2])
+		if(first){
+			w[1] = w[1]/2
+			w[cols(w)] = w[cols(w)]/2
+		}
+
+		// Limit working space for groups with many distinct response patterns.
+		mass = J(n,1,0)
+		block = max((1,floor(2000000/n)))
+		for(j=1;j<=cols(x);j=j+block){
+			k = min((cols(x),j+block-1))
+			Gg.put(Gg.X_k,.,x[1,j..k])
+			Gg.put(Gg.A_k,.,w[1,j..k])
+			p = eE_step(Qg,Gg,responses)
+			if(hasmissing(p) | min(p)<0) return(J(n,1,.))
+			mass = mass + rowsum(p)
+			if(first & j==1) left = p[.,1]
+			if(first & k==cols(x)) right = p[.,cols(p)]
+		}
+		if(first){
+			// A pattern with appreciable posterior mass at the boundaries needs a wider grid.
+			if(min(mass)<=0) return(J(n,1,.))
+			if(max((left+right):/mass)>1e-10) return(J(n,1,.))
+		}
+		return(mass)
+	}
+
+
+	// Return relative improvement, pass number and absolute logL change.
+	// A missing improvement leaves the original decrease warning in force.
+	real rowvector checkll_delta(_Q, real matrix pars0, real matrix pars1, string colvector models0,
+	                            string colvector models1, real matrix dist0, real matrix dist1,
+	                            pointer matrix point_Uigc, pointer matrix point_Fg, real scalar crit_ll){
+
+		class ITEMS scalar Q
+		Q = _Q
+		ng = rows(dist0)
+		if(hasmissing((dist0,dist1)) | min((dist0[.,2],dist1[.,2]))<=0) return((.,0,.))
+		active = Q.get(Q.g_tot,.)
+		names = Q.get(Q.names,.)
+		cats = Q.get(Q.n_cat,.)
+		masses = J(ng,2,NULL)
+		ll = J(ng,2,.)
+		for(pass=1;pass<=4;pass++){
+			for(g=1;g<=ng;g++){
+				idx = select(1::Q.n,active[.,g]:>0)
+				freq = *point_Fg[g]
+				d = dist0[g,.] \ dist1[g,.]
+				lo = min(d[.,1] :- 8:*d[.,2])
+				hi = max(d[.,1] :+ 8:*d[.,2])
+				intervals = ceil(20*(hi-lo)/min(d[.,2]))
+				if(intervals<1 | intervals>2560) return((.,pass,.))
+				h = (hi-lo)/(intervals*2^(pass-1))
+				if(pass==1) x = lo :+ h:*(0..intervals)
+				else x = lo :+ h:*(1 :+ 2:*(0..(intervals*2^(pass-2)-1)))
+
+				for(t=1;t<=2;t++){
+					if(t==1){
+						pars = pars0[idx,.]
+						models = models0[idx]
+					}
+					else{
+						pars = pars1[idx,.]
+						models = models1[idx]
+					}
+					mass = checkll_mass(names[idx],cats[idx],models,pars,d[t,.],point_Uigc[.,g],
+					                    rows(freq),x,h,pass==1)
+					if(pass>1) mass = mass + (*masses[g,t])/2
+					if(hasmissing(mass) | min(mass)<=0) return((.,pass,.))
+					masses[g,t] = &(mass :+ 0)
+					ll[g,t] = sum(freq :* ln(mass))
+				}
+			}
+
+			// Check the joint likelihood. Do not let opposite integration errors cancel across groups.
+			change = ll[.,2] - ll[.,1]
+			gain = sum(change)
+			scale = -sum(ll[.,2])
+			if(hasmissing(ll) | scale<=0) return((.,pass,.))
+			if(pass>1){
+				drift = sum(abs(change-old_change)) + crit_ll*abs(scale-old_scale)
+				margin = min((abs(gain),abs(gain-crit_ll*scale)))
+				if(margin>10*drift + 1e-14*scale) return((gain/scale,pass,gain))
+			}
+			old_change = change
+			old_scale = scale
+		}
+		return((.,4,gain))
+	}
+
+
+	pointer colvector em(_Q, _G, real scalar estimate_dist, real scalar N_iter, real scalar trace, string scalar errors, real scalar crit_ll, real scalar guessing_attempts, real scalar guessing_lrcrit,string matrix eap_names, real scalar theta_nip, real matrix theta_scale, string scalar theta_notes, real colvector Theta_id, real colvector Theta_dup, string scalar savingname, pointer matrix point_Uigc, pointer matrix point_Fg , real scalar upd_quad_betw_em, real scalar N_iter_NRF, real scalar crit_par, real scalar check_a, real scalar checkll){
 
 		class ITEMS scalar Q
 		Q=_Q
@@ -3626,6 +3732,7 @@ mata:
 			if_priors_c=0
 		}
 
+		monitor_ll = checkll & !if_priors
 		haywire_list=""
 		haywire_guess_list=""
 		if_em_converged=1
@@ -3640,6 +3747,18 @@ mata:
 					previous_ll=sum(logL)
 				}
 
+				// logL belongs to the parameters entering em_step(), before its in-place update.
+				if(monitor_ll){
+					if(iter>1){
+						pars0 = pars1
+						dist0 = dist1
+						models0 = models1
+					}
+					pars1 = Q.get(Q.pars,.)
+					dist1 = G.get(G.pars,.)
+					models1 = Q.get(Q.m_curr,.)
+				}
+
 				em_step_results	= em_step(Q, G , point_Uigc,point_Fg  , upd_quad_betw_em,N_iter_NRF,crit_par)
 				logL			= *em_step_results[1]
 				f_ik			= *em_step_results[2]
@@ -3648,6 +3767,17 @@ mata:
 				delta_ll=(previous_ll-sum(logL))/sum(logL)
 
 				print_iter(Q, G, iter, logL, trace)
+				if(monitor_ll & delta_ll<0 & iter>1 & haywire_list=="" & haywire_guess_list==""){
+					verified = checkll_delta(Q,pars0,pars1,models0,models1,dist0,dist1,point_Uigc,point_Fg,crit_ll)
+					if(verified[1]!=.){
+						// Only the stopping rule uses this value. Keep logL on the original GH scale.
+						delta_ll = verified[1]
+						printf("checkll: change in logL, GH %12.6g, fixed grid %12.6g (pass %g)\n",sum(logL)-previous_ll,verified[3],verified[2])
+					}
+					else{
+						display("checkll: fixed-grid comparison inconclusive, retaining GH decrease")
+					}
+				}
 
 				// adding 3plm items that have guessing<0 to haywire_list (	delta[i,.]==delta[i,.]*0)
 				if(sum((Q.get(Q.m_curr,.):=="3plm"))){
