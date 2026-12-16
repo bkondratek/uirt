@@ -3896,7 +3896,8 @@ mata:
 			}
 
 			if(G.get(G.cns,g)[2]==0){
-				X_sd_g 			= ((sum(X_k[.,g] :* X_k[.,g] :* A_k_estimated[.,g]) - sum(X_k[.,g] :* A_k_estimated[.,g])^2)^0.5)
+				// Centre on the fixed mean or the mean just estimated in this M-step.
+				X_sd_g = sqrt(sum((X_k[.,g] :- X_mean_g):^2 :* A_k_estimated[.,g]))
 			}
 			else{
 				X_sd_g			= G.get(G.pars,g)[2]
