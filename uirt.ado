@@ -1,12 +1,12 @@
-*uirt.ado 
+*uirt.ado
 *ver 2.3.0
-*2026.03.27
+*2026.12.16
 *everythingthatcounts@gmail.com
-clear mata
+
 capture prog drop uirt
 program define uirt, eclass
 version 10
-syntax [varlist] [if] [in] [, GRoup(str asis)  pcm(varlist) gpcm(varlist) GUEssing(str) chi2w(str) sx2(str) icc(str asis) esf(str asis) inf(str asis) PRiors(str) THeta(str) fix(str) init(str) ERRors(str) TRace(numlist integer max=1 >=0 <=2) nip(numlist integer max=1 >=2 <=195) nit(numlist integer max=1 >=0) NINrf(numlist integer max=1 >=0) crit_ll(numlist max=1 >0 <1) crit_par(numlist max=1 >0 <1) NOTable NOHeader SAVingname(namelist max=1) ANegative]
+syntax [varlist] [if] [in] [, GRoup(str asis)  pcm(varlist) gpcm(varlist) GUEssing(str) chi2w(str) sx2(str) icc(str asis) esf(str asis) inf(str asis) PRiors(str) THeta(str) fix(str) init(str) ERRors(str) TRace(numlist integer max=1 >=0 <=2) nip(numlist integer max=1 >=2 <=195) nit(numlist integer max=1 >=0) NINrf(numlist integer max=1 >=0) crit_ll(numlist max=1 >0 <1) crit_par(numlist max=1 >0 <1) NOTable NOHeader SAVingname(namelist max=1) ANegative checkll]
 
 
 
@@ -1074,10 +1074,10 @@ syntax [varlist] [if] [in] [, GRoup(str asis)  pcm(varlist) gpcm(varlist) GUEssi
 		}
 
 
-		m: uirt( "`touse'", "`items'", "`group'", `reference', `estimate_dist', `upd_quad_betw_em', "`errors'",stored_V, pcmlist, gpcmlist, guesslist, `guessing_attempts',`guessing_lrcrit', diflist,`add_theta', eap_names, "`theta_suffix'", `theta_nip', theta_scale, theta_notes, "`savingname'", "`fix_imatrix'", "`init_imatrix'", "`fix_cmatrix'", "`init_dmatrix'", "`fix_dmatrix'", `icc_cleargraphs',`icc_obs', icclist, chi2wlist, chi2w_control, sx2list, sx2_control,`trace',`nip',`nit', `ninrf', `pv', "`pvreg'", `crit_ll', `crit_par', `icc_bins', `icc_pvbin', "`icc_format'",st_local("icc_tw"),icc_colours, icc_prefix_suffix, "`dif_format'",st_local("dif_tw"),dif_colours,`dif_cleargraphs', a_normal_prior, b_normal_prior, c_beta_prior, priorslist,esflist, `esf_bins', "`esf_format'",st_local("esf_tw"),esf_colour, esf_prefix_suffix, `esf_cleargraphs',`esf_obs', `esf_mode', inflist,`inf_mode', st_local("inf_tw"), `inf_ifgr', `check_a' )
+		m: uirt( "`touse'", "`items'", "`group'", `reference', `estimate_dist', `upd_quad_betw_em', "`errors'",stored_V, pcmlist, gpcmlist, guesslist, `guessing_attempts',`guessing_lrcrit', diflist,`add_theta', eap_names, "`theta_suffix'", `theta_nip', theta_scale, theta_notes, "`savingname'", "`fix_imatrix'", "`init_imatrix'", "`fix_cmatrix'", "`init_dmatrix'", "`fix_dmatrix'", `icc_cleargraphs',`icc_obs', icclist, chi2wlist, chi2w_control, sx2list, sx2_control,`trace',`nip',`nit', `ninrf', `pv', "`pvreg'", `crit_ll', `crit_par', `icc_bins', `icc_pvbin', "`icc_format'",st_local("icc_tw"),icc_colours, icc_prefix_suffix, "`dif_format'",st_local("dif_tw"),dif_colours,`dif_cleargraphs', a_normal_prior, b_normal_prior, c_beta_prior, priorslist,esflist, `esf_bins', "`esf_format'",st_local("esf_tw"),esf_colour, esf_prefix_suffix, `esf_cleargraphs',`esf_obs', `esf_mode', inflist,`inf_mode', st_local("inf_tw"), `inf_ifgr', `check_a', "`checkll'"!="" )
 
 		m: stata("ereturn local cmdline "+char(34)+eret_cmdline+char(34))
-		m: eret_cmdstrip=strtrim("uirt `e(depvar)' "+eret_if+" "+eret_in+","+etet_grstrip+" nip(`nip') ninrf(`ninrf') crit_par(`crit_par') crit_ll(`crit_ll') `anegative' "+eret_priorstrip)
+		m: eret_cmdstrip=strtrim("uirt `e(depvar)' "+eret_if+" "+eret_in+","+etet_grstrip+" nip(`nip') ninrf(`ninrf') crit_par(`crit_par') crit_ll(`crit_ll') `anegative' "+eret_priorstrip+" `checkll'")
 		m: stata("ereturn local cmdstrip "+char(34)+eret_cmdstrip+char(34))
 
 *clean up mata objects
@@ -1777,7 +1777,7 @@ mata:
 	}
 
 // THE UIRT
-	void uirt(string scalar touse, string scalar items, string scalar group, real scalar ref, real scalar estimate_dist, real scalar upd_quad_betw_em, string scalar errors, real matrix stored_V, string matrix pcmlist,string matrix gpcmlist, string matrix guesslist, real scalar guessing_attempts, real scalar guessing_lrcrit, string matrix diflist, real scalar add_theta, string matrix eap_names, string scalar theta_suffix, real scalar theta_nip, real matrix theta_scale, string scalar theta_notes, string scalar savingname , string scalar fiximatrix, string scalar initimatrix, string scalar catimatrix, string scalar initdmatrix, string scalar fixdmatrix, real scalar icc_cleargraphs, real scalar icc_obs, string matrix icclist, string matrix fitlist, real matrix chi2w_control, string matrix sx2_fitlist, real matrix sx2_control, real scalar trace, real scalar nip,real scalar nit,real scalar nnirf,real scalar pv,string scalar pvreg, real scalar crit_ll, real scalar crit_par, real scalar icc_bins, real scalar icc_pvbin,string scalar icc_format, string scalar icc_tw, string matrix icc_colours, string matrix icc_prefix_suffix, string scalar dif_format, string scalar dif_tw, string matrix dif_colours, real scalar dif_cleargraphs, real matrix a_normal_prior, real matrix b_normal_prior, real matrix c_beta_prior, string matrix priorslist, string matrix esflist, real scalar esf_bins, string scalar esf_format, string scalar esf_tw, string matrix esf_colour, string matrix esf_prefix_suffix, real scalar esf_cleargraphs, real scalar esf_obs, real scalar esf_mode, string matrix inflist, real scalar inf_mode, string scalar inf_tw, inf_ifgr ,real scalar check_a){
+	void uirt(string scalar touse, string scalar items, string scalar group, real scalar ref, real scalar estimate_dist, real scalar upd_quad_betw_em, string scalar errors, real matrix stored_V, string matrix pcmlist,string matrix gpcmlist, string matrix guesslist, real scalar guessing_attempts, real scalar guessing_lrcrit, string matrix diflist, real scalar add_theta, string matrix eap_names, string scalar theta_suffix, real scalar theta_nip, real matrix theta_scale, string scalar theta_notes, string scalar savingname , string scalar fiximatrix, string scalar initimatrix, string scalar catimatrix, string scalar initdmatrix, string scalar fixdmatrix, real scalar icc_cleargraphs, real scalar icc_obs, string matrix icclist, string matrix fitlist, real matrix chi2w_control, string matrix sx2_fitlist, real matrix sx2_control, real scalar trace, real scalar nip,real scalar nit,real scalar nnirf,real scalar pv,string scalar pvreg, real scalar crit_ll, real scalar crit_par, real scalar icc_bins, real scalar icc_pvbin,string scalar icc_format, string scalar icc_tw, string matrix icc_colours, string matrix icc_prefix_suffix, string scalar dif_format, string scalar dif_tw, string matrix dif_colours, real scalar dif_cleargraphs, real matrix a_normal_prior, real matrix b_normal_prior, real matrix c_beta_prior, string matrix priorslist, string matrix esflist, real scalar esf_bins, string scalar esf_format, string scalar esf_tw, string matrix esf_colour, string matrix esf_prefix_suffix, real scalar esf_cleargraphs, real scalar esf_obs, real scalar esf_mode, string matrix inflist, real scalar inf_mode, string scalar inf_tw, inf_ifgr ,real scalar check_a, real scalar checkll){
 
 		N_iter		=nit
 		N_iter_NRF	=nnirf
@@ -1882,7 +1882,7 @@ mata:
 
 
 // THE EM
-			em_results				= em(Q, G, estimate_dist, N_iter, trace, errors, crit_ll, guessing_attempts, guessing_lrcrit, eap_names, theta_nip, theta_scale, theta_notes, Theta_id, Theta_dup, savingname, point_Uigc, point_Fg  , upd_quad_betw_em, N_iter_NRF, crit_par, check_a)
+			em_results				= em(Q, G, estimate_dist, N_iter, trace, errors, crit_ll, guessing_attempts, guessing_lrcrit, eap_names, theta_nip, theta_scale, theta_notes, Theta_id, Theta_dup, savingname, point_Uigc, point_Fg  , upd_quad_betw_em, N_iter_NRF, crit_par, check_a, checkll)
 			logL					= *em_results[1]
 			long_EMhistory_matrix	= *em_results[2]
 			if_em_converged			= *em_results[3]
@@ -2155,7 +2155,7 @@ mata:
 				N_iter=100
 			}
 
-			dif_results = dif(Q, G, diflist, logL, dif_format, dif_tw, dif_colours , N_iter, crit_ll, theta_nip, Theta_id, Theta_dup, point_Uigc, point_Fg, upd_quad_betw_em, N_iter_NRF, crit_par, eap_names, dif_cleargraphs,check_a)
+			dif_results = dif(Q, G, diflist, logL, dif_format, dif_tw, dif_colours , N_iter, crit_ll, theta_nip, Theta_id, Theta_dup, point_Uigc, point_Fg, upd_quad_betw_em, N_iter_NRF, crit_par, eap_names, dif_cleargraphs,check_a,checkll)
 
 			st_matrix("dif_results",dif_results)
 			st_matrixcolstripe("dif_results", (J(8,1,""),("LR","p-value","P-DIF|GR","P-DIF|GF","E(parR,GR)","E(parF,GR)","E(parR,GF)","E(parF,GF)")'))
@@ -2254,34 +2254,37 @@ mata:
 		N_gr	= G.n
 		I		= Q.n
 
-		long_final_estimates=create_long_vector(Q,G,"pars")
-		N_par= rows(long_final_estimates)
-		Cns_matrix=create_long_Cns_matrix(Q,G)
+		cns = create_long_vector(Q,G,"cns")
+		N_par = rows(cns)
+		free_idx = select(1::N_par, cns:==0)
+		N_free = rows(free_idx)
 
-		long_obsdata_Score_crosspr	= J(N_par,N_par,0)
+		long_obsdata_Score_crosspr = J(N_free,N_free,0)
 
 		class ITEMS scalar Qg
 		class GROUPS scalar Gg
-		for(g=1;g<=N_gr;g++){
+		n_par_i = Q.get(Q.n_par,.)
+		item_in_group = Q.get(Q.g_tot,.):>0
+		for(g=1;g<=N_gr & N_free>0;g++){
 
-			N_par_g			=	2
-			range_start		=	(g-1)*2+1
-			range_stop		=	range_start+2-1
-			par_range_g		=	(range_start::range_stop)
-			range_start		= N_gr*2+1
-
+			// Map this group's scores to the free parameters in long vector order.
+			in_group = J(N_par,1,0)
+			in_group[(2*g-1)::(2*g)] = (1\1)
+			range_start = N_gr*2+1
 			for(i=1;i<=I;i++){
-				range_stop=range_start+Q.get(Q.n_par,i)-1
-				if(Q.get(Q.g_tot,i)[g]:>0){
-					par_range_g	=	par_range_g\(range_start::range_stop)
-					N_par_g=N_par_g+(range_stop-range_start+1)
+				range_stop = range_start+n_par_i[i]-1
+				if(item_in_group[i,g]){
+					in_group[range_start::range_stop] = J(n_par_i[i],1,1)
 				}
 				range_start=range_stop+1
 			}
+			free_g = select(1::N_free, in_group[free_idx])
+			if(rows(free_g)==0) continue
 
 			Fg = *point_Fg[g]
 
-			itemselectrange_g=select((1::I),Q.get(Q.g_tot,.)[.,g]:>0)
+			// Fixed items still contribute to the posterior.
+			itemselectrange_g=select((1::I),item_in_group[.,g])
 
 			Qg=cloneQ(selectQ(Q,Q.get(Q.names,itemselectrange_g)))
 			Gg=cloneG(selectG(G,g))
@@ -2297,27 +2300,28 @@ mata:
 			PXk_Uj = PXk_Uj :/ rowsum(PXk_Uj)
 			theta =  rowsum(PXk_Uj :* Gg.get(Gg.X_k,.))
 
-			crossme_g	= J(rows(theta),N_par_g,0)
-
-			range_start		=	1
-			range_stop		=	range_start+2-1
-			X1				=	(1-Cns_DIST_g[1]):*(theta:-DIST_g[1]):/DIST_g[2]^2
-			X2				=	(1-Cns_DIST_g[2]):*( (theta:-DIST_g[1]):*(theta:-DIST_g[1]):-DIST_g[2]^2 ):/DIST_g[2]^3
-			crossme_g[.,range_start..range_stop] 	= X1,X2
+			crossme_g = J(rows(theta),rows(free_g),0)
+			range_start = 1
+			if(Cns_DIST_g[1]==0){
+				crossme_g[.,range_start] = (theta:-DIST_g[1]):/DIST_g[2]^2
+				range_start++
+			}
+			if(Cns_DIST_g[2]==0){
+				crossme_g[.,range_start] = ( (theta:-DIST_g[1]):*(theta:-DIST_g[1]):-DIST_g[2]^2 ):/DIST_g[2]^3
+				range_start++
+			}
 
 			I_g=Qg.n
-			range_start			= range_stop+1
 			for(i=1;i<=I_g;i++){
 
-				range_stop=range_start+Qg.get(Qg.n_par,i)-1
-
 				if(Qg.get(Qg.n_cns,i)<Qg.get(Qg.n_par,i)){
+					cns_i=Qg.get(Qg.cns,i)
+					free_i=selectindex(cns_i':==0)
 
 					//2plm
 					if(Qg.get(Qg.m_curr,i)=="2plm"){
 
 						pars_i=Qg.get(Qg.pars,i)
-						cns_i=Qg.get(Qg.cns,i)
 						model_i=("2plm","2")
 
 						a = pars_i[1]
@@ -2338,14 +2342,13 @@ mata:
 							}
 						}
 
-						crossme_g[.,range_start..range_stop] 	= X1,X2
+						Score_ij = X1,X2
 					}
 
 					//3plm
 					if(Qg.get(Qg.m_curr,i)=="3plm"){
 
 						pars_i=Qg.get(Qg.pars,i)
-						cns_i=Qg.get(Qg.cns,i)
 						model_i=("3plm","2")
 
 						a = pars_i[1]
@@ -2372,7 +2375,7 @@ mata:
 							}
 						}
 
-						crossme_g[.,range_start..range_stop] 	= X1,X2,X3
+						Score_ij = X1,X2,X3
 					}
 
 					//grm
@@ -2380,7 +2383,6 @@ mata:
 
 						n_cat=Qg.get(Qg.n_cat,i)
 						pars_i=Qg.get(Qg.pars,i)
-						cns_i=Qg.get(Qg.cns,i)
 						model_i=("grm",strofreal(Qg.get(Qg.n_cat,i)))
 
 						Pij_0c						=	f_Pitem_theta_0c(pars_i,model_i,theta)
@@ -2419,13 +2421,6 @@ mata:
 							}
 							Score_ij[ord_c,1]					=	( 1 :/ Pij_0c[ord_c,c] ) :* (X_b_starxP_starxQ_star[ord_c,c] :- X_b_starxP_starxQ_star[ord_c,c+1])
 						}
-						for(c=1;c<=n_cat;c++){
-							if(cns_i[c]){
-								Score_ij[.,c]=J(rows(theta),1,0)
-							}
-						}
-
-						crossme_g[.,range_start..range_stop] 	= Score_ij
 					}
 
 					//gpcm|pcm
@@ -2433,7 +2428,6 @@ mata:
 
 						n_cat=Qg.get(Qg.n_cat,i)
 						pars_i=Qg.get(Qg.pars,i)
-						cns_i=Qg.get(Qg.cns,i)
 						model_i=("gpcm",strofreal(Qg.get(Qg.n_cat,i)))
 
 						Pij_0c	=	f_Pitem_theta_0c(pars_i,model_i,theta)
@@ -2477,33 +2471,29 @@ mata:
 							}
 							Score_ij[.,1]				= 	(1/a) :* Score_ij[.,1]
 						}
-						for(c=1;c<=n_cat;c++){
-							if(cns_i[c]){
-								Score_ij[.,c]=J(rows(theta),1,0)
-							}
-						}
-
-						crossme_g[.,range_start..range_stop] 	= Score_ij
-
 					}
 
+					range_stop = range_start+rows(free_i)-1
+					crossme_g[.,range_start..range_stop] = Score_ij[.,free_i']
+					range_start = range_stop+1
 				}
-
-				range_start=range_stop+1
 			}
 
-			for(j=1;j<=rows(Fg);j++){
-				long_obsdata_Score_crosspr[par_range_g,par_range_g']=long_obsdata_Score_crosspr[par_range_g,par_range_g'] :+ (cross(crossme_g[j,.],crossme_g[j,.]):*  Fg[j])
-			}
+			// Fg is the frequency of each distinct response pattern.
+			long_obsdata_Score_crosspr[free_g,free_g'] = long_obsdata_Score_crosspr[free_g,free_g'] :+ cross(crossme_g,Fg,crossme_g)
 		}
 
-		V= invsym(long_obsdata_Score_crosspr)
+		// Invert only free parameters on the estimation scale, before PCM rescaling.
+		V = J(N_par,N_par,0)
+		if(N_free){
+			V[free_idx,free_idx'] = invsym(long_obsdata_Score_crosspr)
+		}
 
 		// rescaling if pcm
 		if(sum(Q.get(Q.m_curr,.):=="pcm")>0 & G.get(G.cns,1)[1]==1 & G.get(G.cns,1)[2]==0){
 			V = rescale_pcm_estimation(Q, G, V)
-			Cns_matrix=create_long_Cns_matrix(Q,G)
 		}
+		Cns_matrix=create_long_Cns_matrix(Q,G)
 
 		se=sqrt(diagonal(V))
 		Q.put(Q.se,.,uncreate_long_vector(Q, G, se,0))
@@ -2530,44 +2520,64 @@ mata:
 
 		long_final_estimates=create_long_vector(Q,G,"pars")
 		N_par=rows(long_final_estimates)
-		Cns_matrix=create_long_Cns_matrix(Q,G)
 
 		// compute Fisher information
-		long_completedata_Fisher=J(N_par,N_par,0)
-		range_start=1
+		free_idx = select(1::N_par, create_long_vector(Q,G,"cns"):==0)
+		N_free = rows(free_idx)
+		Fisher_free = J(N_free,N_free,0)
+
+		// Follow the long vector order: group means and SDs, then item parameters.
+		pos = 1
 		for(g=1;g<=N_gr;g++){
-			range_stop		= range_start+2-1
-			total_obs_g		= G.get(G.n_total,g)
-			variance_g		= G.get(G.pars,g)[2]^2
-			long_completedata_Fisher[range_start::range_stop,range_start..range_stop] = ( (total_obs_g/variance_g)*(1-G.get(G.cns,g)[1]) , 0 \ 0 , 2*total_obs_g/variance_g*(1-G.get(G.cns,g)[2]) )
-			range_start		= range_stop+1
+			total_obs_g = G.get(G.n_total,g)
+			variance_g = G.get(G.pars,g)[2]^2
+			info_g = (total_obs_g/variance_g, 2*total_obs_g/variance_g)
+			cns_g = G.get(G.cns,g)
+			for(j=1;j<=2;j++){
+				if(cns_g[j]==0){
+					Fisher_free[pos,pos] = info_g[j]
+					pos++
+				}
+			}
 		}
 
-		e_step_results	= e_step(cloneQ(Q), cloneG(G),point_Uigc,point_Fg)
-		p_ik			= *e_step_results[3]
-		p_ck			= *e_step_results[4]
-		f_ik			= *e_step_results[5]
-
-		for(i=1;i<=I;i++){
-			n_cat = Q.get(Q.n_cat,i)
-			if(n_cat>2){
-				row_p_ck = sum(select(Q.get(Q.n_cat,(1::i)),Q.get(Q.n_cat,(1::i)):>2))-n_cat+1
-				pi_ck=p_ck[(row_p_ck::row_p_ck+n_cat-1),.]
-				Fisher_i=m_step(selectQ(cloneQ(Q),Q.get(Q.names,i)),G.get(G.X_k,.)', f_ik[i,.], p_ik[i,.], pi_ck,1)
+		class ITEMS scalar Qi
+		if(pos<=N_free){
+			// Fixed items still contribute to the posterior in the E-step.
+			e_step_results = e_step(Q, G, point_Uigc, point_Fg)
+			p_ik = *e_step_results[3]
+			p_ck = *e_step_results[4]
+			f_ik = *e_step_results[5]
+			X_k = G.get(G.X_k,.)'
+			row_p_ck = 1
+			for(i=1;i<=I;i++){
+				n_cat = Q.get(Q.n_cat,i)
+				free_i = selectindex(Q.get(Q.cns,i)':==0)
+				if(rows(free_i)){
+					Qi = cloneQ(selectQ(Q,Q.get(Q.names,i)))
+					if(n_cat>2){
+						pi_ck = p_ck[(row_p_ck::row_p_ck+n_cat-1),.]
+						Fisher_i = m_step(Qi, X_k, f_ik[i,.], p_ik[i,.], pi_ck, 1)
+					}
+					else{
+						Fisher_i = m_step(Qi, X_k, f_ik[i,.], p_ik[i,.], p_ck, 1)
+					}
+					block = (pos::pos+rows(free_i)-1)
+					Fisher_free[block,block'] = Fisher_i[free_i,free_i']
+					pos = pos + rows(free_i)
+				}
+				// p_ck includes the categories of fully fixed polytomous items too.
+				if(n_cat>2){
+					row_p_ck = row_p_ck + n_cat
+				}
 			}
-			else{
-				Fisher_i=m_step(selectQ(cloneQ(Q),Q.get(Q.names,i)),G.get(G.X_k,.)', f_ik[i,.], p_ik[i,.], p_ck,1)
-			}
-			range_stop=range_start+cols(Fisher_i)-1
-			long_completedata_Fisher[range_start::range_stop,range_start..range_stop]=Fisher_i
-			range_start=range_stop+1
 		}
 
 		class ITEMS scalar Qpar
 		class GROUPS scalar Gpar
 
 		// REM | CDM
-		if(errors=="rem" |  errors=="cdm" ){
+		if((errors=="rem" | errors=="cdm") & N_free>0){
 			if(errors=="rem"){
 				max_rem_iter = 4
 			}
@@ -2575,57 +2585,53 @@ mata:
 				max_rem_iter = 2
 			}
 
-			long_DM_marix=J(N_par,N_par,0)
+			DM_free = J(N_free,N_free,0)
 			perturbation_rem_vector=(perturbation,-perturbation,2*perturbation,-2*perturbation)
 			multiplyby_rem_vector=(8,-8,-1,1)
 
 			stata("display "+char(34)+"Calculating errors ("+strupper(errors)+"): 0%"+char(34)+" _c")
 			previous_progress=0
 
+			// Reset parameters and quadrature for each perturbation on private copies.
+			Qpar=cloneQ(Q)
+			Gpar=cloneG(G)
 			for(rem_iter=1;rem_iter<=max_rem_iter;rem_iter++){
-				for(par=1;par<=N_par;par++){
+				for(k=1;k<=N_free;k++){
+					current_progress = 100 * (N_free*(rem_iter-1) + k) / (max_rem_iter*N_free)
+					previous_progress = progress(current_progress,previous_progress)
 
-					current_progress	= 100 * ( N_par*(rem_iter-1) + par ) / (max_rem_iter*N_par)
-					previous_progress	= progress(current_progress,previous_progress)
+					par = free_idx[k]
+					long_final_estimates_par = long_final_estimates
+					long_final_estimates_par[par] = long_final_estimates_par[par]+perturbation_rem_vector[rem_iter]
+					Qpar.put(Qpar.pars,.,uncreate_long_vector(Q, G, long_final_estimates_par,0))
+					Gpar.put(Gpar.pars,.,uncreate_long_vector(Q, G, long_final_estimates_par,1))
 
-					if(sum(abs(Cns_matrix[.,par]))==0){
-
-						long_final_estimates_par			= long_final_estimates
-						long_final_estimates_par[par]		= long_final_estimates_par[par]+perturbation_rem_vector[rem_iter]
-
-						Qpar=cloneQ(Q)
-						Qpar.put(Qpar.pars,.,uncreate_long_vector(Q, G, long_final_estimates_par,0))
-
-						Gpar=cloneG(G)
-						Gpar.put(Gpar.pars,.,uncreate_long_vector(Q, G, long_final_estimates_par,1))
-
-						X_k_upd_quad = G.get(G.X_k,.)
-						for(g=1;g<=N_gr;g++){
-							if(g>1-sum(G.get(G.cns,1):==0)){
-								X_k_upd_quad[g,.] 	=(((G.get(G.X_k,g) :- G.get(G.pars,g)[1])/G.get(G.pars,g)[2]):*Gpar.get(Gpar.pars,g)[2]):+Gpar.get(Gpar.pars,g)[1]
-							}
+					X_k_upd_quad = G.get(G.X_k,.)
+					for(g=1;g<=N_gr;g++){
+						if(g>1-sum(G.get(G.cns,1):==0)){
+							X_k_upd_quad[g,.] = (((G.get(G.X_k,g) :- G.get(G.pars,g)[1])/G.get(G.pars,g)[2]):*Gpar.get(Gpar.pars,g)[2]):+Gpar.get(Gpar.pars,g)[1]
 						}
-						Gpar.put(Gpar.X_k,.,X_k_upd_quad)
-
-						em_step_results			= em_step(Qpar, Gpar, point_Uigc,point_Fg  , 0,N_iter_NRF,crit_par)
-
-						long_final_estimates_par_plus1	=create_long_vector(Qpar,Gpar,"pars")
-						long_DM_marix[par,.]				= long_DM_marix[par,.]:+(long_final_estimates_par_plus1':*multiplyby_rem_vector[rem_iter])
-
 					}
+					Gpar.put(Gpar.X_k,.,X_k_upd_quad)
+
+					em_step_results = em_step(Qpar, Gpar, point_Uigc,point_Fg, 0,N_iter_NRF,crit_par)
+					long_final_estimates_par_plus1 = create_long_vector(Qpar,Gpar,"pars")
+					DM_free[k,.] = DM_free[k,.] :+ (long_final_estimates_par_plus1[free_idx]':*multiplyby_rem_vector[rem_iter])
 				}
 			}
 			if(errors=="rem"){
-				long_DM_marix		= long_DM_marix :/ (12*perturbation)
+				DM_free = DM_free :/ (12*perturbation)
 			}
 			if(errors=="cdm"){
-				long_DM_marix		= long_DM_marix :/ (16*perturbation)
+				DM_free = DM_free :/ (16*perturbation)
 			}
 		}
 
 		// SEM
 		if(errors=="sem"){
 
+			// SEM also needs the constraints on the estimation scale.
+			Cns_matrix=create_long_Cns_matrix(Q,G)
 			crit_sem			= crit_par^0.5
 			long_starti_vector	= J(N_par,1,2)
 			shift_stop			= min(long_starti_vector)+1
@@ -2715,12 +2721,22 @@ mata:
 			}
 		}
 
-		V= invsym(long_completedata_Fisher) * luinv(I(N_par) - long_DM_marix)
-		V=(makesymmetric(V):+makesymmetric(V')):/2
+		// Invert only free parameters on the estimation scale, before PCM rescaling.
+		V = J(N_par,N_par,0)
+		if(N_free){
+			if(errors=="sem"){
+				DM_free = long_DM_marix[free_idx,free_idx']
+			}
+			V_free = invsym(Fisher_free) * luinv(I(N_free) - DM_free)
+			V[free_idx,free_idx'] = (makesymmetric(V_free):+makesymmetric(V_free')):/2
+		}
 
 		// rescaling if pcm
-		if(sum(Q.get(Q.m_curr,.):=="pcm")>0 & G.get(G.cns,1)[1]==1 & G.get(G.cns,1)[2]==0){
+		rescale_pcm = (sum(Q.get(Q.m_curr,.):=="pcm")>0 & G.get(G.cns,1)[1]==1 & G.get(G.cns,1)[2]==0)
+		if(rescale_pcm){
 			V = rescale_pcm_estimation(Q, G, V)
+		}
+		if(errors!="sem" | rescale_pcm){
 			Cns_matrix=create_long_Cns_matrix(Q,G)
 		}
 
@@ -2735,7 +2751,7 @@ mata:
 
 	}
 
-	real matrix dif(_Q, _G ,string colvector diflist, real colvector logL , string scalar dif_format , string scalar dif_tw, string matrix dif_colours, real scalar N_iter, real scalar crit_ll, real scalar theta_nip, real colvector Theta_id, real colvector Theta_dup, pointer matrix point_Uigc, pointer matrix point_Fg, real scalar upd_quad_betw_em, real scalar N_iter_NRF, real scalar crit_par, string matrix eap_names, real scalar dif_cleargraphs, real scalar check_a){
+	real matrix dif(_Q, _G ,string colvector diflist, real colvector logL , string scalar dif_format , string scalar dif_tw, string matrix dif_colours, real scalar N_iter, real scalar crit_ll, real scalar theta_nip, real colvector Theta_id, real colvector Theta_dup, pointer matrix point_Uigc, pointer matrix point_Fg, real scalar upd_quad_betw_em, real scalar N_iter_NRF, real scalar crit_par, string matrix eap_names, real scalar dif_cleargraphs, real scalar check_a, real scalar checkll){
 
 		class ITEMS scalar Q
 		Q=_Q
@@ -2787,7 +2803,7 @@ mata:
 
 			Gdif=cloneG(G)
 
-			em_results				= em(Qdif, Gdif, 0, N_iter, 0, ".", crit_ll, 0 , 1 ,"", theta_nip,J(0,0,.),"", Theta_id, Theta_dup, ".", point_Uigc_dif, point_Fg  , upd_quad_betw_em, N_iter_NRF, crit_par, check_a)
+			em_results				= em(Qdif, Gdif, 0, N_iter, 0, ".", crit_ll, 0 , 1 ,"", theta_nip,J(0,0,.),"", Theta_id, Theta_dup, ".", point_Uigc_dif, point_Fg  , upd_quad_betw_em, N_iter_NRF, crit_par, check_a, checkll)
 
 			Q_DIF_GR.put(Q_DIF_GR.pars,i, Qdif.get(Qdif.pars, I))
 			Q_DIF_GR.put(Q_DIF_GR.m_curr,i, Qdif.get(Qdif.m_curr, I))
@@ -2893,76 +2909,50 @@ mata:
 
 	real matrix rescale_pcm_estimation(class ITEMS scalar Q, class GROUPS scalar G, real matrix V){
 
-		indexoffirstpcm = min(select((1::Q.n),Q.get(Q.m_curr,.):=="pcm"))
-		indexoffirstpcm = G.n*2+sum(Q.get(Q.n_par,(1::indexoffirstpcm)))-Q.get(Q.n_par,indexoffirstpcm)+1
-
 		_pars=create_long_vector(Q,G,"pars")
 		_pars_rescaled=_pars
 		N_par = rows(_pars)
 
 		parnames = create_long_vector_pars_colnames(Q, G, N_par)'[.,2]
-		i_mu  = selectindex(strpos(parnames,"mean_theta"):> 0)
-		i_sd  = selectindex(strpos(parnames,"sd_theta"):> 0)
-		idx_a = selectindex(strpos(parnames, "_a") :> 0)
-		idx_b = selectindex(strpos(parnames, "_b") :> 0)
-		idx_c = selectindex(strpos(parnames, "_c") :> 0)
-
-		i_the_sd = min(i_sd)
+		indexoffirstpcm = min(selectindex(parnames:=="pcm_a"))
+		i_the_sd = min(selectindex(parnames:=="sd_theta"))
 		the_sd = _pars[i_the_sd]
-		the_a = _pars[indexoffirstpcm]
 
-		JV = J( N_par, N_par, 0 )
+		// Each transformed parameter depends only on itself and the reference SD.
+		J_diag = J(N_par,1,0)
+		J_sd = J(N_par,1,0)
 
 		for(i=1; i<=N_par; i++){
-			if(anyof(i_mu,i)){
+			if(i==i_the_sd){
+				_pars_rescaled[i] = 1
+			}
+			else if(parnames[i]=="mean_theta" | parnames[i]=="sd_theta" | strpos(parnames[i],"_b")){
+				_pars_rescaled[i] = _pars[i]/the_sd
+				J_diag[i] = 1/the_sd
+				J_sd[i] = -_pars[i]/the_sd^2
+			}
+			else if(strpos(parnames[i],"_a")){
+				_pars_rescaled[i] = _pars[i]*the_sd
 
-				_pars_rescaled[i]	= _pars[i]/the_sd
-
-				JV[i, i]		=  1/the_sd
-				JV[i, i_the_sd]		= -_pars[i] / the_sd^2
-			} else if (anyof(i_sd,i)) {
-
-				_pars_rescaled[i]	= _pars[i]/the_sd
-
-				if (i == i_the_sd) {
-					_pars_rescaled[i] = 1
-				} else  {
-					_pars_rescaled[i]	= _pars[i] / the_sd
-					JV[i, i]		=  1/the_sd
-					JV[i, i_the_sd]		= -_pars[i] / the_sd^2
+				// Only the first PCM item carries the common discrimination in V.
+				if (parnames[i] != "pcm_a" | i == indexoffirstpcm) {
+					J_diag[i] = the_sd
+					J_sd[i] = _pars[i]
 				}
 			}
-			 else if (anyof(idx_a,i)) {
-
-				_pars_rescaled[i]	= _pars[i]*the_sd
-
-				 if (i == indexoffirstpcm) {
-					JV[i, i]      	= the_sd
-					JV[i, i_the_sd] = _pars[i]
-				}
-			}
-			 else if (anyof(idx_b,i)) {
-
-				_pars_rescaled[i]	= _pars[i]/the_sd
-
-				JV[i, i]		=  1/the_sd
-				JV[i, i_the_sd]		= -_pars[i] / the_sd^2
-			}
-
-			else if (anyof(idx_c, i)) {
-
-				_pars_rescaled[i] = _pars[i]
-
-				JV[i, i] = 1 // unchanged, keeping original variance
+			else if(strpos(parnames[i],"_c")){
+				J_diag[i] = 1
 			}
 		}
 
 		Q.put(Q.pars,.,uncreate_long_vector(Q, G, _pars_rescaled,0))
+		G.put(G.X_k,.,G.get(G.X_k,.)/the_sd)
 		G.put(G.pars,.,uncreate_long_vector(Q, G, _pars_rescaled,1))
 		G.put(G.cns,1,(1,1))
 
-		// Compute transformed covariance
-		V = JV * V * JV'
+		// Apply J on the left, then J' on the right using the SD column of J*V.
+		V = (J_diag :* V) :+ J_sd * V[i_the_sd,.]
+		V = (V :* J_diag') :+ V[.,i_the_sd] * J_sd'
 		return(V)
 	}
 
@@ -3050,66 +3040,45 @@ mata:
 		class GROUPS scalar G
 		G=_G
 
-		Cns_long_vector=create_long_vector(Q,G,"cns")
-		long_final_estimates=create_long_vector(Q,G,"pars")
-		N_par=rows(long_final_estimates)
+		Cns_long_vector = create_long_vector(Q,G,"cns"):!=0
+		N_par = rows(Cns_long_vector)
 
-		N_gr=G.n
-		I=Q.n
-
-		Cns_matrix_C=J(0,N_par,.)
-		Cns_matrix_R=J(0,1,.)
-		range_start=1
-		for(g=1;g<=N_gr;g++){
-			range_stop=range_start+2-1
-			for(par=range_start;par<=range_stop;par++){
-				if(Cns_long_vector[par]){
-					Cns_matrix_C_par=J(1,N_par,0)
-					Cns_matrix_C_par[par]=1
-					Cns_matrix_C=Cns_matrix_C\Cns_matrix_C_par
-					Cns_matrix_R=Cns_matrix_R\long_final_estimates[par]
+		// The first PCM discrimination has no row. Each later one gives a_first - a_i = 0.
+		is_pcm = Q.get(Q.m_curr,.):=="pcm"
+		if(sum(is_pcm)){
+			n_par_i = Q.get(Q.n_par,.)
+			indexoffirstpcm = 0
+			pos = 2*G.n+1
+			for(i=1;i<=Q.n;i++){
+				if(is_pcm[i]){
+					if(indexoffirstpcm==0){
+						indexoffirstpcm = pos
+						Cns_long_vector[pos] = 0
+					}
+					else{
+						Cns_long_vector[pos] = -1
+					}
 				}
+				pos = pos+n_par_i[i]
 			}
-			range_start=range_stop+1
 		}
-		indexoffirstpcm=0
-		for(i=1;i<=I;i++){
-			Cns_parameters_extract=Q.get(Q.cns,i)
-			range_stop=range_start+cols(Cns_parameters_extract)-1
-			if(Q.get(Q.m_curr,i)=="pcm"){
-				if(indexoffirstpcm==0){
-					indexoffirstpcm=range_start
+
+		// Allocate once, preserving parameter order and the final right-hand-side column.
+		constrained = select(1::N_par, Cns_long_vector:!=0)
+		long_Cns_matrix = J(rows(constrained),N_par+1,0)
+		if(rows(constrained)){
+			long_final_estimates = create_long_vector(Q,G,"pars")
+			for(r=1;r<=rows(constrained);r++){
+				par = constrained[r]
+				long_Cns_matrix[r,par] = Cns_long_vector[par]
+				if(Cns_long_vector[par]==-1){
+					long_Cns_matrix[r,indexoffirstpcm] = 1
 				}
 				else{
-					Cns_matrix_C_par=J(1,N_par,0)
-					Cns_matrix_C_par[indexoffirstpcm]=1
-					Cns_matrix_C_par[range_start]=-1
-					Cns_matrix_C=Cns_matrix_C\Cns_matrix_C_par
-					Cns_matrix_R=Cns_matrix_R\0
-				}
-				for(par=range_start+1;par<=range_stop;par++){
-					if(Cns_long_vector[par]){
-						Cns_matrix_C_par=J(1,N_par,0)
-						Cns_matrix_C_par[par]=1
-						Cns_matrix_C=Cns_matrix_C\Cns_matrix_C_par
-						Cns_matrix_R=Cns_matrix_R\long_final_estimates[par]
-					}
+					long_Cns_matrix[r,N_par+1] = long_final_estimates[par]
 				}
 			}
-			else{
-				for(par=range_start;par<=range_stop;par++){
-					if(Cns_long_vector[par]){
-						Cns_matrix_C_par=J(1,N_par,0)
-						Cns_matrix_C_par[par]=1
-						Cns_matrix_C=Cns_matrix_C\Cns_matrix_C_par
-						Cns_matrix_R=Cns_matrix_R\long_final_estimates[par]
-					}
-				}
-			}
-			range_start=range_stop+1
 		}
-
-		long_Cns_matrix=Cns_matrix_C,Cns_matrix_R
 		return(long_Cns_matrix)
 	}
 
@@ -3699,7 +3668,113 @@ mata:
 		}
 	}
 
-	pointer colvector em(_Q, _G, real scalar estimate_dist, real scalar N_iter, real scalar trace, string scalar errors, real scalar crit_ll, real scalar guessing_attempts, real scalar guessing_lrcrit,string matrix eap_names, real scalar theta_nip, real matrix theta_scale, string scalar theta_notes, real colvector Theta_id, real colvector Theta_dup, string scalar savingname, pointer matrix point_Uigc, pointer matrix point_Fg , real scalar upd_quad_betw_em, real scalar N_iter_NRF, real scalar crit_par, real scalar check_a){
+	// Evaluate one end of an EM step on the new nodes of a nested trapezoidal rule.
+	// Use private objects so eE_step() sees the saved parameters and never the live GH grid.
+	real colvector checkll_mass(string colvector names, real colvector cats, string colvector models,
+	                           real matrix pars, real rowvector dist, pointer matrix responses,
+	                           real scalar n, real rowvector x, real scalar h, real scalar first){
+
+		class ITEMS scalar Qg
+		class GROUPS scalar Gg
+		Qg.populate(names)
+		Qg.put(Qg.n_cat,.,cats)
+		Qg.put(Qg.m_curr,.,models)
+		Qg.put(Qg.pars,.,pars)
+		Gg.populate(1)
+		Gg.put(Gg.n_uniq,.,n)
+
+		w = h :* normalden(x,dist[1],dist[2])
+		if(first){
+			w[1] = w[1]/2
+			w[cols(w)] = w[cols(w)]/2
+		}
+
+		// Limit working space for groups with many distinct response patterns.
+		mass = J(n,1,0)
+		block = max((1,floor(2000000/n)))
+		for(j=1;j<=cols(x);j=j+block){
+			k = min((cols(x),j+block-1))
+			Gg.put(Gg.X_k,.,x[1,j..k])
+			Gg.put(Gg.A_k,.,w[1,j..k])
+			p = eE_step(Qg,Gg,responses)
+			if(hasmissing(p) | min(p)<0) return(J(n,1,.))
+			mass = mass + rowsum(p)
+			if(first & j==1) left = p[.,1]
+			if(first & k==cols(x)) right = p[.,cols(p)]
+		}
+		if(first){
+			// A pattern with appreciable posterior mass at the boundaries needs a wider grid.
+			if(min(mass)<=0) return(J(n,1,.))
+			if(max((left+right):/mass)>1e-10) return(J(n,1,.))
+		}
+		return(mass)
+	}
+
+
+	// Return relative improvement, pass number and absolute logL change.
+	// A missing improvement leaves the original decrease warning in force.
+	real rowvector checkll_delta(_Q, real matrix pars0, real matrix pars1, string colvector models0,
+	                            string colvector models1, real matrix dist0, real matrix dist1,
+	                            pointer matrix point_Uigc, pointer matrix point_Fg, real scalar crit_ll){
+
+		class ITEMS scalar Q
+		Q = _Q
+		ng = rows(dist0)
+		if(hasmissing((dist0,dist1)) | min((dist0[.,2],dist1[.,2]))<=0) return((.,0,.))
+		active = Q.get(Q.g_tot,.)
+		names = Q.get(Q.names,.)
+		cats = Q.get(Q.n_cat,.)
+		masses = J(ng,2,NULL)
+		ll = J(ng,2,.)
+		for(pass=1;pass<=4;pass++){
+			for(g=1;g<=ng;g++){
+				idx = select(1::Q.n,active[.,g]:>0)
+				freq = *point_Fg[g]
+				d = dist0[g,.] \ dist1[g,.]
+				lo = min(d[.,1] :- 8:*d[.,2])
+				hi = max(d[.,1] :+ 8:*d[.,2])
+				intervals = ceil(20*(hi-lo)/min(d[.,2]))
+				if(intervals<1 | intervals>2560) return((.,pass,.))
+				h = (hi-lo)/(intervals*2^(pass-1))
+				if(pass==1) x = lo :+ h:*(0..intervals)
+				else x = lo :+ h:*(1 :+ 2:*(0..(intervals*2^(pass-2)-1)))
+
+				for(t=1;t<=2;t++){
+					if(t==1){
+						pars = pars0[idx,.]
+						models = models0[idx]
+					}
+					else{
+						pars = pars1[idx,.]
+						models = models1[idx]
+					}
+					mass = checkll_mass(names[idx],cats[idx],models,pars,d[t,.],point_Uigc[.,g],
+					                    rows(freq),x,h,pass==1)
+					if(pass>1) mass = mass + (*masses[g,t])/2
+					if(hasmissing(mass) | min(mass)<=0) return((.,pass,.))
+					masses[g,t] = &(mass :+ 0)
+					ll[g,t] = sum(freq :* ln(mass))
+				}
+			}
+
+			// Check the joint likelihood. Do not let opposite integration errors cancel across groups.
+			change = ll[.,2] - ll[.,1]
+			gain = sum(change)
+			scale = -sum(ll[.,2])
+			if(hasmissing(ll) | scale<=0) return((.,pass,.))
+			if(pass>1){
+				drift = sum(abs(change-old_change)) + crit_ll*abs(scale-old_scale)
+				margin = min((abs(gain),abs(gain-crit_ll*scale)))
+				if(margin>10*drift + 1e-14*scale) return((gain/scale,pass,gain))
+			}
+			old_change = change
+			old_scale = scale
+		}
+		return((.,4,gain))
+	}
+
+
+	pointer colvector em(_Q, _G, real scalar estimate_dist, real scalar N_iter, real scalar trace, string scalar errors, real scalar crit_ll, real scalar guessing_attempts, real scalar guessing_lrcrit,string matrix eap_names, real scalar theta_nip, real matrix theta_scale, string scalar theta_notes, real colvector Theta_id, real colvector Theta_dup, string scalar savingname, pointer matrix point_Uigc, pointer matrix point_Fg , real scalar upd_quad_betw_em, real scalar N_iter_NRF, real scalar crit_par, real scalar check_a, real scalar checkll){
 
 		class ITEMS scalar Q
 		Q=_Q
@@ -3747,6 +3822,7 @@ mata:
 			if_priors_c=0
 		}
 
+		monitor_ll = checkll & !if_priors
 		haywire_list=""
 		haywire_guess_list=""
 		if_em_converged=1
@@ -3761,6 +3837,18 @@ mata:
 					previous_ll=sum(logL)
 				}
 
+				// logL belongs to the parameters entering em_step(), before its in-place update.
+				if(monitor_ll){
+					if(iter>1){
+						pars0 = pars1
+						dist0 = dist1
+						models0 = models1
+					}
+					pars1 = Q.get(Q.pars,.)
+					dist1 = G.get(G.pars,.)
+					models1 = Q.get(Q.m_curr,.)
+				}
+
 				em_step_results	= em_step(Q, G , point_Uigc,point_Fg  , upd_quad_betw_em,N_iter_NRF,crit_par)
 				logL			= *em_step_results[1]
 				f_ik			= *em_step_results[2]
@@ -3769,6 +3857,17 @@ mata:
 				delta_ll=(previous_ll-sum(logL))/sum(logL)
 
 				print_iter(Q, G, iter, logL, trace)
+				if(monitor_ll & delta_ll<0 & iter>1 & haywire_list=="" & haywire_guess_list==""){
+					verified = checkll_delta(Q,pars0,pars1,models0,models1,dist0,dist1,point_Uigc,point_Fg,crit_ll)
+					if(verified[1]!=.){
+						// Only the stopping rule uses this value. Keep logL on the original GH scale.
+						delta_ll = verified[1]
+						printf("checkll: change in logL, GH %12.6g, fixed grid %12.6g (pass %g)\n",sum(logL)-previous_ll,verified[3],verified[2])
+					}
+					else{
+						display("checkll: fixed-grid comparison inconclusive, retaining GH decrease")
+					}
+				}
 
 				// adding 3plm items that have guessing<0 to haywire_list (	delta[i,.]==delta[i,.]*0)
 				if(sum((Q.get(Q.m_curr,.):=="3plm"))){
@@ -4017,7 +4116,8 @@ mata:
 			}
 
 			if(G.get(G.cns,g)[2]==0){
-				X_sd_g 			= ((sum(X_k[.,g] :* X_k[.,g] :* A_k_estimated[.,g]) - sum(X_k[.,g] :* A_k_estimated[.,g])^2)^0.5)
+				// Centre on the fixed mean or the mean just estimated in this M-step.
+				X_sd_g = sqrt(sum((X_k[.,g] :- X_mean_g):^2 :* A_k_estimated[.,g]))
 			}
 			else{
 				X_sd_g			= G.get(G.pars,g)[2]
