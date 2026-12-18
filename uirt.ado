@@ -7483,15 +7483,14 @@ mata:
 		return(selectG)
 	}
 
-	function cloneQ(_Q){
-		class ITEMS scalar Q
-		Q=_Q
+	function cloneQ(class ITEMS scalar Q){
 		class ITEMS scalar cloneQ
-		cloneQ.populate(Q.get(Q.names,.))
-		for(p=1;p<=Q.n_prop;p++){
-			for(i=1;i<=Q.n;i++){
-				cloneQ.put(p,i,Q.get(p,i))
-			}
+		cloneQ.n = Q.n
+		cloneQ.ITEMS_DATA = J(Q.n,1,NULL)
+		// Copy each occurrence separately, including repeated DIF items.
+		// Shared values must be replaced via put().
+		for(i=1;i<=Q.n;i++){
+			cloneQ.ITEMS_DATA[i] = return_pointer((*Q.ITEMS_DATA[i])[.,.])
 		}
 		return(cloneQ)
 	}
