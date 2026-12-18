@@ -5721,7 +5721,7 @@ mata:
 
 			itemselectrange_g=select((1::Qx.n),Qx.get(Qx.g_tot,.)[.,g]:>0)
 
-			Qg				= cloneQ(selectQ(Qx,Qx.get(Qx.names,itemselectrange_g)))
+			Qg				= selectQ(Qx,Qx.get(Qx.names,itemselectrange_g))
 			I_g				= Qg.n
 
 			for(i=1;i<=I_g;i++){
@@ -5889,8 +5889,8 @@ mata:
 
 				itemselectrange_g=select((1::I),Q.get(Q.g_tot,.)[.,g]:>0)
 
-				Qg=cloneQ(selectQ(Q,Q.get(Q.names,itemselectrange_g)))
-				Gg=cloneG(selectG(Gx,g))
+				Qg=selectQ(Q,Q.get(Q.names,itemselectrange_g))
+				Gg=selectG(Gx,g)
 
 				PXk_Uj_all[range_start::range_stop,.]= *( PXk_Uj_fit_g(Qg, Gg, point_Uigc[.,g], 0)[1] )
 
@@ -7105,8 +7105,8 @@ mata:
 				range_stop=range_stop+nonmiss_U_ig_count[g]
 
 				itemselectrange_g=select((1::I),Q.get(Q.g_tot,.)[.,g]:>0)
-				Qg=cloneQ(selectQ(Q,Q.get(Q.names,itemselectrange_g)))
-				Gg=cloneG(selectG(Gx,g))
+				Qg=selectQ(Q,Q.get(Q.names,itemselectrange_g))
+				Gg=selectG(Gx,g)
 
 				item_for_fit_g=select((1::rows(itemselectrange_g)),itemselectrange_g:==item_for_fit)
 
