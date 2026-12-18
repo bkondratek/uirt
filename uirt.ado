@@ -1553,8 +1553,9 @@ mata:
 		}
 		else{
 			select=J(0,1,.)
+			if(rows(namevec)) all_names=get(names,.)
 			for(i=1;i<=rows(namevec);i++){
-				row=select((1::n),get(names,.):==namevec[i])
+				row=select((1::n),all_names:==namevec[i])
 				if(rows(row)==1){
 					select=select\row
 				}
