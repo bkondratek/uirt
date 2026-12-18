@@ -7496,14 +7496,14 @@ mata:
 		return(cloneQ)
 	}
 
-	function cloneG(_G){
-		class GROUPS scalar G
-		G=_G
+	function cloneG(class GROUPS scalar G){
 		class GROUPS scalar cloneG
-		cloneG.populate(G.get(G.val,.))
+		cloneG.n = G.n
 		cloneG.quadrature = G.quadrature
-		for(p=1;p<=G.n_prop;p++){
-			cloneG.put(p,.,G.get(p,.))
+		cloneG.GROUPS_DATA = J(G.n,1,NULL)
+		// Copy each property vector. Shared values must be replaced via put().
+		for(g=1;g<=G.n;g++){
+			cloneG.GROUPS_DATA[g] = return_pointer((*G.GROUPS_DATA[g])[.,.])
 		}
 		return(cloneG)
 	}
