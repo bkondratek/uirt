@@ -1650,6 +1650,21 @@ mata:
 	}
 
 
+	// One set of standard rules per uirt() call. Return matrices by value so
+	// callers can transform them without writing through the cached pointers.
+	class QUADRATURE{
+		private:
+			pointer colvector GH, GL
+		public:
+			void new()
+			real matrix hermite(), legendre()
+	}
+
+	void QUADRATURE::new(){
+		GH = J(195,1,NULL)
+		GL = J(195,1,NULL)
+	}
+
 	class GROUPS{
 		public:
 			real scalar val, label, n_uniq, n_total, pars, cns, n_cns, X_k, A_k, delta, se
@@ -1658,6 +1673,8 @@ mata:
 			string scalar v_name
 			real colvector data
 			pointer vector GROUPS_DATA
+			pointer(class QUADRATURE scalar) scalar quadrature
+			pointer get_quad_GH(), get_quad_GL()
 			transmorphic matrix get()
 			void put()
 			void new()
@@ -1758,11 +1775,13 @@ mata:
 
 		class GROUPS scalar G
 		G	= GROUPS()
+		class QUADRATURE scalar rules
 
 		iflogist_del=1
 		while(iflogist_del==1){
 
 			G	= return_group_item_info(Q,catimatrix,touse,group,ref)
+			G.quadrature = &rules
 
 			cats_and_models(Q,guesslist,pcmlist,gpcmlist)
 
@@ -2202,7 +2221,7 @@ mata:
 			DIST_g=Gg.get(Gg.pars,.)
 			Cns_DIST_g=Gg.get(Gg.cns,.)
 
-			quad_GH_g	= get_quad_GH(195,DIST_g)
+			quad_GH_g	= Gg.get_quad_GH(195)
 			Gg.put(Gg.X_k,.,*quad_GH_g[1])
 			Gg.put(Gg.A_k,.,*quad_GH_g[2])
 
@@ -4227,8 +4246,7 @@ mata:
 				theta_rangestop=theta_rangestart+Gg.get(Gg.n_uniq,.)-1
 
 				if(theta_nip!=K){
-					DIST_g=Gg.get(Gg.pars,.)
-					quad_GH_g	= get_quad_GH(theta_nip,DIST_g)
+					quad_GH_g	= Gg.get_quad_GH(theta_nip)
 					Gg.put(Gg.X_k,.,*quad_GH_g[1])
 					Gg.put(Gg.A_k,.,*quad_GH_g[2])
 
@@ -5896,7 +5914,7 @@ mata:
 		class GROUPS scalar Gx
 		Gx=cloneG(G)
 		nip=151
-		quad_GH	= get_quad_GH(nip,Gx.get(Gx.pars,.))
+		quad_GH	= Gx.get_quad_GH(nip)
 		Gx.put(Gx.X_k,.,*quad_GH[1])
 		Gx.put(Gx.A_k,.,*quad_GH[2])
 
@@ -5911,7 +5929,7 @@ mata:
 			U	=	borders_icc[d+1]
 			L	=	borders_icc[d]
 
-			quad_GL	= get_quad_GL(U, L, K, Gx.get(Gx.pars,.))
+			quad_GL	= Gx.get_quad_GL(U, L, K)
 			Gx.put(Gx.X_k,.,*quad_GL[1])
 			Gx.put(Gx.A_k,.,*quad_GL[2])
 
@@ -6118,7 +6136,9 @@ mata:
 	}
 
 
-	pointer get_quad_GH(real scalar nip, real matrix DIST){
+	real matrix QUADRATURE::hermite(real scalar nip){
+		if(GH[nip]!=NULL) return(*GH[nip])
+
 		if(stataversion()>=1200){
 			temp=_gauss_hermite_nodes(nip)
 			XGH_k=temp[1,.]
@@ -6142,16 +6162,22 @@ mata:
 		}
 		X_k0 = (XGH_k*2^0.5)
 		A_k0 = (AGH_k/pi()^0.5)
+		GH[nip] = &(X_k0 \ A_k0)
+		return(*GH[nip])
+	}
 
-		A_k = J(rows(DIST),1,A_k0)
-		X_k = J(rows(DIST),nip,.)
+	pointer GROUPS::get_quad_GH(real scalar nip){
+		rule = quadrature->hermite(nip)
+		DIST = get(pars,.)
+		weights = J(rows(DIST),1,rule[2,.])
+		nodes = J(rows(DIST),nip,.)
 		for(g=1;g<=rows(DIST);g++){
-			X_k[g,.]=X_k0:*DIST[g,2]:+DIST[g,1]
+			nodes[g,.] = rule[1,.]:*DIST[g,2]:+DIST[g,1]
 		}
 
 		results=J(2,1,NULL)
-		results[1]=return_pointer(X_k)
-		results[2]=return_pointer(A_k)
+		results[1]=return_pointer(nodes)
+		results[2]=return_pointer(weights)
 		return(results)
 	}
 
@@ -6652,7 +6678,7 @@ mata:
 		I=rows(parameters_g)
 
 		K=151
-		quad_GH		= get_quad_GH(K,Gx.get(Gx.pars,.))
+		quad_GH		= Gx.get_quad_GH(K)
 		quadpts 	= *quad_GH[1]
 		P_quadpts	= *quad_GH[2]
 
@@ -6733,7 +6759,7 @@ mata:
 		N_gr=Gx.n
 
 		K=151
-		quad_GH	= get_quad_GH(K,Gx.get(Gx.pars,.))
+		quad_GH	= Gx.get_quad_GH(K)
 		Gx.put(Gx.X_k,.,*quad_GH[1])
 		Gx.put(Gx.A_k,.,*quad_GH[2])
 
@@ -6773,7 +6799,7 @@ mata:
 			U=borders[d+1]
 			L=borders[d]
 
-			quad_GL	= get_quad_GL(U, L, K, Gx.get(Gx.pars,.))
+			quad_GL	= Gx.get_quad_GL(U, L, K)
 			Gx.put(Gx.X_k,.,*quad_GL[1])
 			Gx.put(Gx.A_k,.,*quad_GL[2])
 			quadpts		= *quad_GL[1]'
@@ -6936,7 +6962,7 @@ mata:
 			L=bord[d]
 
 			// performed only on the refference distribution; would be better to average distributions over number of item observations within groups
-			quad_GL	= get_quad_GL(U, L, K, Gx.get(Gx.pars,1))
+			quad_GL	= Gx.get_quad_GL(U, L, K, 1)
 			quadpts= (*quad_GL[1]')
 			P_N01_quadpts= (*quad_GL[2]')
 
@@ -7203,10 +7229,11 @@ mata:
 		return(results)
 	}
 
-	// part of get_quad_GL() function below adapts a code from:
+	// Standard Gauss-Legendre rule adapted from:
 	// Adrian Mander, 2012. "INTEGRATE: Stata module to perform one-dimensional integration,"
 	// Statistical Software Components S457429, Boston College Department of Economics, revised 10 Aug 2018.
-	pointer get_quad_GL(real scalar UP, real scalar LO, real scalar nip, real matrix DIST){
+	real matrix QUADRATURE::legendre(real scalar nip){
+		if(GL[nip]!=NULL) return(*GL[nip])
 
 		i = (1..nip-1)
 		b = i:/sqrt(4:*i:^2:-1)
@@ -7217,19 +7244,29 @@ mata:
 		XGL_k=.
 		symeigensystem(CM, V, XGL_k)
 		AGL_k = (2:* V':^2)[,1]'
+		GL[nip] = &(XGL_k \ AGL_k)
+		return(*GL[nip])
+	}
 
-		X_k = J(rows(DIST),nip,.)
-		A_k = J(rows(DIST),nip,.)
+	pointer GROUPS::get_quad_GL(real scalar UP, real scalar LO, real scalar nip, | real scalar group){
+		rule = quadrature->legendre(nip)
+		XGL_k = rule[1,.]
+		AGL_k = rule[2,.]
+		if(args()==3) DIST = get(pars,.)
+		else DIST = get(pars,group)
+
+		nodes = J(rows(DIST),nip,.)
+		weights = J(rows(DIST),nip,.)
 		for(g=1;g<=rows(DIST);g++){
-			X_k[g,.]= ( (UP-LO) :* XGL_k :+ (UP+LO) ) :/2
-			A_k[g,.]= (UP-LO) :* AGL_k :* normalden( X_k[g,.] ,DIST[g,1],DIST[g,2] )/2
+			nodes[g,.]= ( (UP-LO) :* XGL_k :+ (UP+LO) ) :/2
+			weights[g,.]= (UP-LO) :* AGL_k :* normalden( nodes[g,.] ,DIST[g,1],DIST[g,2] )/2
 		}
-		X_k=X_k[.,nip..1]
-		A_k=A_k[.,nip..1]
+		nodes=nodes[.,nip..1]
+		weights=weights[.,nip..1]
 
 		results=J(2,1,NULL)
-		results[1]=return_pointer(X_k)
-		results[2]=return_pointer(A_k)
+		results[1]=return_pointer(nodes)
+		results[2]=return_pointer(weights)
 		return(results)
 	}
 
@@ -7408,9 +7445,8 @@ mata:
 			}
 		}
 
-		quad_GH	= get_quad_GH(nip,DIST')
-
 		G.put(G.pars,.,DIST')
+		quad_GH	= G.get_quad_GH(nip)
 		G.put(G.X_k,.,*quad_GH[1])
 		G.put(G.A_k,.,*quad_GH[2])
 
@@ -7465,6 +7501,7 @@ mata:
 		G=_G
 		class GROUPS scalar cloneG
 		cloneG.populate(G.get(G.val,.))
+		cloneG.quadrature = G.quadrature
 		for(p=1;p<=G.n_prop;p++){
 			cloneG.put(p,.,G.get(p,.))
 		}
