@@ -1825,9 +1825,7 @@ mata:
 					}
 
 					kept_items_range	= select((1::Q.n), Q.get(Q.init_fail,.):==0 )
-					kept_items			= Q.get(Q.names,kept_items_range)
-
-					Q.populate(kept_items)
+					Q=selectQ(Q,kept_items_range)
 
 				}
 				else{
@@ -1875,8 +1873,7 @@ mata:
 
 			if(sum(Q.get(Q.init_fail,.))){
 				kept_items_range	= select((1::Q.n), Q.get(Q.init_fail,.):==0 )
-				kept_items			= Q.get(Q.names,kept_items_range)
-				Q.populate(kept_items)
+				Q=selectQ(Q,kept_items_range)
 			}
 
 
@@ -2215,7 +2212,7 @@ mata:
 			// Fixed items still contribute to the posterior.
 			itemselectrange_g=select((1::I),item_in_group[.,g])
 
-			Qg=cloneQ(selectQ(Q,Q.get(Q.names,itemselectrange_g)))
+			Qg=cloneQ(selectQ(Q,itemselectrange_g))
 			Gg=cloneG(selectG(G,g))
 
 			DIST_g=Gg.get(Gg.pars,.)
@@ -2483,7 +2480,7 @@ mata:
 				n_cat = Q.get(Q.n_cat,i)
 				free_i = selectindex(Q.get(Q.cns,i)':==0)
 				if(rows(free_i)){
-					Qi = cloneQ(selectQ(Q,Q.get(Q.names,i)))
+					Qi = cloneQ(selectQ(Q,i))
 					if(n_cat>2){
 						pi_ck = p_ck[(row_p_ck::row_p_ck+n_cat-1),.]
 						Fisher_i = m_step(Qi, X_k, f_ik[i,.], p_ik[i,.], pi_ck, 1)
@@ -2711,7 +2708,7 @@ mata:
 
 				itemselectrange_g=select((1::I),Q.get(Q.g_tot,.)[.,g]:>0)
 
-				Qg=cloneQ(selectQ(Q,Q.get(Q.names,itemselectrange_g)))
+				Qg=cloneQ(selectQ(Q,itemselectrange_g))
 				I_g=Qg.n
 
 				no_dif_range_g		= select((1::I_g),Qg.get(Qg.names,.):!=diflist[i])
@@ -2725,7 +2722,7 @@ mata:
 			dif_range				= select((1::I),Q.get(Q.names,.):==diflist[i])
 			dif_reindex				= no_dif_range\dif_range\dif_range
 
-			Qdif=cloneQ(selectQ(Q, Q.get(Q.names,dif_reindex) ))
+			Qdif=cloneQ(selectQ(Q,dif_reindex))
 			Qdif.put(Qdif.names, I+1, Q.get(Q.names,dif_range)+"_GF" )
 			Qdif.put(Qdif.g_tot,I,(Qdif.get(Qdif.g_tot,I)[1],0))
 			Qdif.put(Qdif.g_tot,I+1,(0,Qdif.get(Qdif.g_tot,I+1)[2]))
@@ -2824,7 +2821,7 @@ mata:
 
 			dif_results[i,.]=(LR,pvalue,mean2GR-mean1GR, mean1GF-mean2GF, mean1GR,mean2GR,mean1GF,mean2GF)
 
-			Qdif=cloneQ( selectQ( Qdif, Qdif.get(Qdif.names,(I::I+1)) ) )
+			Qdif=cloneQ(selectQ(Qdif,(I::I+1)))
 
 			icc_graph(Qdif, cloneG(Gdif), J(0,0,.),(1\1),dif_format, dif_tw, dif_colours,("","")', point_Uigc,point_Fg, eap_names, 1, dif_cleargraphs)
 
@@ -3320,7 +3317,7 @@ mata:
 					title_cat="cat"
 				}
 				for(g=1;g<=N_gr;g++){
-					stata_command=stata_command+icc_graph_function(selectQ(Qx,Qx.get(Qx.names,g)), colours_vector[.,g],0)
+					stata_command=stata_command+icc_graph_function(selectQ(Qx,g), colours_vector[.,g],0)
 					stata_command=stata_command+ " (function normalden(x,"+strofreal(Gx.get(Gx.pars,g)[1])+","+strofreal(Gx.get(Gx.pars,g)[2])+"), range(-4 4) lcolor("+colours_vector[1,g]+"*0.5) lpattern(dash)) "
 				}
 				stata_command=stata_command+",  legend(cols(2) order(1 "+char(34)+"P(item="+title_cat+"|{&theta};GR)"+char(34)+" "+strofreal(2+shift_legend[1])+" "+char(34)+"{&psi}({&theta};GR)"+char(34)+" "+strofreal(3+shift_legend[1])+" "+char(34)+"P(item="+title_cat+"|{&theta};GF)"+char(34)+" "+strofreal(4+sum(shift_legend))+" "+char(34)+"{&psi}({&theta};GF)"+char(34)+" )) xtitle("+char(34)+thetan+char(34)+") xscale(range(-4 4)) ytitle("+char(34)+"P("+itemname+"="+title_cat+")"+char(34)+") yscale(range(0 1)) ylabel(0(0.2)1) graphregion(color(white)) bgcolor(white) "+icc_twoway
@@ -3392,11 +3389,11 @@ mata:
 								}
 							}
 
-							icc_graph_emppoints_res		= icc_graph_emppoints( selectQ(Qx,Qx.get(Qx.names,i)) , Pj_centile, point_Uixx, point_Fg, colours_vector, 0)
+							icc_graph_emppoints_res		= icc_graph_emppoints( selectQ(Qx,i) , Pj_centile, point_Uixx, point_Fg, colours_vector, 0)
 							stata_command				= stata_command+(*icc_graph_emppoints_res[1])
 						}
 
-						stata_command = stata_command+icc_graph_function(selectQ(Qx,Qx.get(Qx.names,i)), colours_vector,0)
+						stata_command = stata_command+icc_graph_function(selectQ(Qx,i), colours_vector,0)
 
 						stata_command=stata_command+", legend(off) xtitle("+char(34)+thetan+char(34)+") xscale(range(-4 4)) ytitle("+char(34)+"P("+itemname+"="+title_cat+")"+char(34)+") yscale(range(0 1)) ylabel(0(0.2)1) graphregion(color(white)) bgcolor(white) graphregion(margin(r="+marginsize+"))"+ catcaption	+icc_twoway
 
@@ -3479,7 +3476,7 @@ mata:
 								}
 							}
 
-							icc_graph_emppoints_res		= icc_graph_emppoints( selectQ(Qx,Qx.get(Qx.names,i)) , Pj_centile, point_Uixx, point_Fg, esf_colour,1)
+							icc_graph_emppoints_res		= icc_graph_emppoints( selectQ(Qx,i) , Pj_centile, point_Uixx, point_Fg, esf_colour,1)
 							stata_command				= stata_command+(*icc_graph_emppoints_res[1])
 
 							if(icc_mode>=3){
@@ -3487,7 +3484,7 @@ mata:
 							}
 						}
 
-						esf_curve = icc_graph_function(selectQ(Qx,Qx.get(Qx.names,i)), "" ,1)
+						esf_curve = icc_graph_function(selectQ(Qx,i), "" ,1)
 
 						if(icc_mode>=3){
 							tau_function = tau_function + " + " + esf_curve
@@ -3845,7 +3842,7 @@ mata:
 						}
 					}
 
-					ll_theta_se = return_ll_theta_se(selectQ(Q,Q.get(Q.names,ok_indexes)), G ,1 ,195, point_Uigc_ok, point_Fg)
+					ll_theta_se = return_ll_theta_se(selectQ(Q,ok_indexes), G ,1 ,195, point_Uigc_ok, point_Fg)
 
 					X_var=st_tempname()
 					index_temp=st_addvar("double",X_var)
@@ -3884,8 +3881,7 @@ mata:
 						}
 
 						kept_items_range	= select((1::Q.n), Q.get(Q.init_fail,.):==0 )
-						kept_items			= Q.get(Q.names,kept_items_range)
-						Q.populate(kept_items)
+						Q=selectQ(Q,kept_items_range)
 
 						I=Q.n
 						guesslist = select(Q.get(Q.names,.),(Q.get(Q.m_curr,.):=="2plm"):*(Q.get(Q.m_asked,.):=="3plm"))
@@ -4123,7 +4119,7 @@ mata:
 
 			itemselectrange_g=select((1::I),Q.get(Q.g_tot,.)[.,g]:>0)
 
-			Qg=selectQ(Q,Q.get(Q.names,itemselectrange_g))
+			Qg=selectQ(Q,itemselectrange_g)
 			Gg=selectG(G,g)
 
 			I_g = Qg.n
@@ -4234,7 +4230,7 @@ mata:
 
 			itemselectrange_g=select((1::I),Qx.get(Qx.g_tot,.)[.,g]:>0)
 
-			Qg=selectQ(Qx,Qx.get(Qx.names,itemselectrange_g))
+			Qg=selectQ(Qx,itemselectrange_g)
 			Gg=selectG(Gx,g)
 
 			PXk_Uj = eE_step(Qg, Gg, point_Uigc[.,g])
@@ -5129,7 +5125,7 @@ mata:
 			for(g=1;g<=N_gr;g++){
 				Fg = *point_Fg[g]
 				itemselectrange_g=select((1::I),Q.get(Q.g_tot,.)[.,g]:>0)
-				Qg=selectQ(Q,Q.get(Q.names,itemselectrange_g))
+				Qg=selectQ(Q,itemselectrange_g)
 				Gg=selectG(G,g)
 				PXk_Uj = eE_step(Qg, Gg, point_Uigc[.,g])
 				logL_0[g] = sum( Fg :* ln(rowsum(PXk_Uj)) )
@@ -5238,7 +5234,7 @@ mata:
 						for(g=1;g<=N_gr;g++){
 							Fg = *point_Fg[g]
 							itemselectrange_g=select((1::I),Qx.get(Qx.g_tot,.)[.,g]:>0)
-							Qg=selectQ(Qx,Qx.get(Qx.names,itemselectrange_g))
+							Qg=selectQ(Qx,itemselectrange_g)
 							Gg=selectG(G,g)
 							PXk_Uj = eE_step(Qg, Gg, point_Uigc[.,g])
 							logL[g] = sum( Fg :* ln(rowsum(PXk_Uj)) )
@@ -5721,7 +5717,7 @@ mata:
 
 			itemselectrange_g=select((1::Qx.n),Qx.get(Qx.g_tot,.)[.,g]:>0)
 
-			Qg				= selectQ(Qx,Qx.get(Qx.names,itemselectrange_g))
+			Qg				= selectQ(Qx,itemselectrange_g)
 			I_g				= Qg.n
 
 			for(i=1;i<=I_g;i++){
@@ -5889,7 +5885,7 @@ mata:
 
 				itemselectrange_g=select((1::I),Q.get(Q.g_tot,.)[.,g]:>0)
 
-				Qg=selectQ(Q,Q.get(Q.names,itemselectrange_g))
+				Qg=selectQ(Q,itemselectrange_g)
 				Gg=selectG(Gx,g)
 
 				PXk_Uj_all[range_start::range_stop,.]= *( PXk_Uj_fit_g(Qg, Gg, point_Uigc[.,g], 0)[1] )
@@ -7105,7 +7101,7 @@ mata:
 				range_stop=range_stop+nonmiss_U_ig_count[g]
 
 				itemselectrange_g=select((1::I),Q.get(Q.g_tot,.)[.,g]:>0)
-				Qg=selectQ(Q,Q.get(Q.names,itemselectrange_g))
+				Qg=selectQ(Q,itemselectrange_g)
 				Gg=selectG(Gx,g)
 
 				item_for_fit_g=select((1::rows(itemselectrange_g)),itemselectrange_g:==item_for_fit)
@@ -7468,10 +7464,19 @@ mata:
 
 
 
-	function selectQ(_Q, string colvector namevec){
+	function selectQ(_Q, transmorphic colvector items){
 		class ITEMS scalar selectQ
 		selectQ=_Q
-		selectQ.populate(namevec)
+		if(eltype(items)=="string"){
+			selectQ.populate(items)
+		}
+		else{
+			if(eltype(items)!="real") _error(3250)
+			if(any((items:<1) :| (items:>selectQ.n) :| (items:!=floor(items)))) _error(3301)
+			// Retain the requested order and share each selected item's properties.
+			selectQ.ITEMS_DATA=selectQ.ITEMS_DATA[items,.]
+			selectQ.n=rows(items)
+		}
 		return(selectQ)
 	}
 
@@ -8164,7 +8169,7 @@ mata:
 					++r
 					i_name			= Qx.get(Qx.names,i)
 					i_names[r]  	= i_name
-					i_functions[r] = item_information_function( selectQ(Qx,i_name) )
+					i_functions[r] = item_information_function( selectQ(Qx,i) )
 				}
 			}
 
