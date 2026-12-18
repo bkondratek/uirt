@@ -7484,8 +7484,11 @@ mata:
 	function selectG(_G, real colvector groups){
 		class GROUPS scalar selectG
 		selectG=_G
-		values=selectG.get(selectG.val,groups)
-		selectG.populate(values)
+		if(groups==.) return(selectG)
+		if(any((groups:<1) :| (groups:>selectG.n) :| (groups:!=floor(groups)))) _error(3301)
+		// Select by position, even when several entries refer to the same group.
+		selectG.GROUPS_DATA=selectG.GROUPS_DATA[groups,.]
+		selectG.n=rows(groups)
 		return(selectG)
 	}
 
