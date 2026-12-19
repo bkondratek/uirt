@@ -1577,32 +1577,36 @@ mata:
 		if(where==.){
 			where=(1::rows(ITEMS_DATA))
 		}
+		if(rows(where)==1){
+			// A direct return of the dereferenced property can expose it to argument writes.
+			toreturn=*(*ITEMS_DATA[where[1]])[what]
+			return(toreturn)
+		}
+		// Properties with varying widths need right padding.
 		if( sum(what:==(pars,fix,init,cns,delta,a_prior,b_prior,c_prior,se,chi2W_res,SX2_res,par_labs)) ){
-			if(what==par_labs){
-				empty=""
-			}
-			else{
-				empty=.
-			}
-			toreturn	=	*(*ITEMS_DATA[where[1]])[what]
-			max_col		=	cols(toreturn)
-			for(i=2;i<=rows(where);i++){
-				toreturn_row=*(*ITEMS_DATA[where[i]])[what]
-				row_delta	= cols(toreturn_row) - max_col
-				if(row_delta>0){
-					toreturn	=	toreturn,J(rows(toreturn),row_delta,empty)
-					max_col		=	cols(toreturn_row)
+			if(what==par_labs) empty=""
+			else empty=.
+			max_col=cols(*(*ITEMS_DATA[where[1]])[what])
+			toreturn=J(rows(where),max_col,empty)
+			for(i=1;i<=rows(where);i++){
+				value=*(*ITEMS_DATA[where[i]])[what]
+				width=cols(value)
+				if(width<max_col){
+					if(width) toreturn[|i,1\i,width|]=value
 				}
-				if(row_delta<0){
-					toreturn_row=toreturn_row,J(1,-row_delta,empty)
+				else{
+					if(width>max_col){
+						toreturn=toreturn,J(rows(where),width-max_col,empty)
+						max_col=width
+					}
+					toreturn[i,.]=value
 				}
-				toreturn	=	toreturn\toreturn_row
 			}
 		}
 		else{
-			toreturn=*(*ITEMS_DATA[where[1]])[what]
+			toreturn=J(rows(where),1,*(*ITEMS_DATA[where[1]])[what])
 			for(i=2;i<=rows(where);i++){
-				toreturn=toreturn\*(*ITEMS_DATA[where[i]])[what]
+				toreturn[i,.]=*(*ITEMS_DATA[where[i]])[what]
 			}
 		}
 		return(toreturn)
