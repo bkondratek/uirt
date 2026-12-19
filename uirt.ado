@@ -2440,6 +2440,13 @@ mata:
 	}
 
 
+	// CDM reuses weighted rows in one group or complete E-step results across groups.
+	struct cdm_cache {
+		real matrix weighted
+		pointer colvector baseline
+		real rowvector changed
+	}
+
 	// Select patterns answering this item and map every category list to those rows.
 	pointer colvector cdm_category_rows(pointer colvector points, real scalar item, real scalar n_patterns, real colvector affected){
 		mapping=J(n_patterns,1,0)
@@ -2469,6 +2476,16 @@ mata:
 		return(out)
 	}
 
+	real matrix dm_nodes(class GROUPS scalar G, class GROUPS scalar Gpar){
+		X_k_upd_quad = G.get(G.X_k,.)
+		for(g=1;g<=G.n;g++){
+			if(g>1-sum(G.get(G.cns,1):==0)){
+				X_k_upd_quad[g,.] = (((G.get(G.X_k,g) :- G.get(G.pars,g)[1])/G.get(G.pars,g)[2]):*Gpar.get(Gpar.pars,g)[2]):+Gpar.get(Gpar.pars,g)[1]
+			}
+		}
+		return(X_k_upd_quad)
+	}
+
 	pointer colvector errors_DM(_Q, _G, string scalar errors, real scalar perturbation, real matrix long_EMhistory_matrix, pointer matrix point_Uigc, pointer matrix point_Fg, real scalar N_iter_NRF, real scalar crit_par){
 
 		class ITEMS scalar Q
@@ -2487,6 +2504,22 @@ mata:
 		N_free = rows(free_idx)
 		Fisher_free = J(N_free,N_free,0)
 
+		struct cdm_cache scalar cache
+		reuse_rows=0
+		reuse_groups=0
+		if(errors=="cdm" & N_free>0){
+			stable=all(Q.get(Q.n_par,.):==Q.get(Q.n_par_model,.)) & all(Q.get(Q.m_curr,.):==Q.get(Q.m_asked,.))
+			observed=Q.get(Q.g_tot,.)
+			if(stable & N_gr>1){
+				// Map each free parameter to the groups it affects, in Fisher block order.
+				reuse_groups=1
+				update_groups=J(N_free,N_gr,0)
+			}
+			else if(stable & N_gr==1){
+				reuse_rows=all(G.get(G.cns,1):!=0) & all(observed:>0) & any(observed:<G.get(G.n_total,1))
+			}
+		}
+
 		// Follow the long vector order: group means and SDs, then item parameters.
 		pos = 1
 		for(g=1;g<=N_gr;g++){
@@ -2497,6 +2530,7 @@ mata:
 			for(j=1;j<=2;j++){
 				if(cns_g[j]==0){
 					Fisher_free[pos,pos] = info_g[j]
+					if(reuse_groups) update_groups[pos,g]=1
 					pos++
 				}
 			}
@@ -2504,22 +2538,15 @@ mata:
 
 		class ITEMS scalar Qi
 		class GROUPS scalar Gsmall
-		reuse=0
 		current_item=0
 		affected=J(0,1,.)
 		if(pos<=N_free){
-			// Single fixed distribution, stable models and the same item order in Q and point_Uigc.
-			if(errors=="cdm" & N_gr==1 & pos==1){
-				observed=Q.get(Q.g_tot,.)
-				reuse=all(observed:>0) & any(observed:<G.get(G.n_total,1)) &
-					all(Q.get(Q.n_par,.):==Q.get(Q.n_par_model,.)) & all(Q.get(Q.m_curr,.):==Q.get(Q.m_asked,.))
-			}
-			if(reuse){
+			if(reuse_rows){
 				item_of_par=J(N_free,1,.)
 				Gsmall=cloneG(G)
 				// Use the fitted weighted likelihoods for Fisher and subsequent perturbations.
-				weighted=eE_step(Q,G,point_Uigc[.,1])
-				e_step_results = e_step(Q, G, point_Uigc, point_Fg, weighted)
+				cache.weighted=eE_step(Q,G,point_Uigc[.,1])
+				e_step_results = e_step(Q, G, point_Uigc, point_Fg, cache)
 			}
 			else e_step_results = e_step(Q, G, point_Uigc, point_Fg)
 			p_ik = *e_step_results[3]
@@ -2540,7 +2567,8 @@ mata:
 						Fisher_i = m_step(Qi, X_k, f_ik[i,.], p_ik[i,.], p_ck, 1)
 					}
 					block = (pos::pos+rows(free_i)-1)
-					if(reuse) item_of_par[block]=J(rows(block),1,i)
+					if(reuse_groups) update_groups[block,.]=J(rows(block),1,observed[i,.]:>0)
+					if(reuse_rows) item_of_par[block]=J(rows(block),1,i)
 					Fisher_free[block,block'] = Fisher_i[free_i,free_i']
 					pos = pos + rows(free_i)
 				}
@@ -2573,6 +2601,15 @@ mata:
 			// Reset parameters and quadrature for each perturbation on private copies.
 			Qpar=cloneQ(Q)
 			Gpar=cloneG(G)
+			if(reuse_groups) reuse_groups=any(update_groups:==0)
+			if(reuse_groups){
+				reset_X=dm_nodes(G,Gpar)
+				reset_A=G.get(G.A_k,.)
+				reset_pars=G.get(G.pars,.)
+				// Match the perturbed E-steps' grid reconstruction, even at the fitted point.
+				Gpar.put(Gpar.X_k,.,reset_X)
+				cache.baseline=e_step(Q,Gpar,point_Uigc,point_Fg)
+			}
 			for(rem_iter=1;rem_iter<=max_rem_iter;rem_iter++){
 				for(k=1;k<=N_free;k++){
 					current_progress = 100 * (N_free*(rem_iter-1) + k) / (max_rem_iter*N_free)
@@ -2584,30 +2621,35 @@ mata:
 					Qpar.put(Qpar.pars,.,uncreate_long_vector(Q, G, long_final_estimates_par,0))
 					Gpar.put(Gpar.pars,.,uncreate_long_vector(Q, G, long_final_estimates_par,1))
 
-					X_k_upd_quad = G.get(G.X_k,.)
-					for(g=1;g<=N_gr;g++){
-						if(g>1-sum(G.get(G.cns,1):==0)){
-							X_k_upd_quad[g,.] = (((G.get(G.X_k,g) :- G.get(G.pars,g)[1])/G.get(G.pars,g)[2]):*Gpar.get(Gpar.pars,g)[2]):+Gpar.get(Gpar.pars,g)[1]
-						}
-					}
+					X_k_upd_quad = dm_nodes(G,Gpar)
 					Gpar.put(Gpar.X_k,.,X_k_upd_quad)
 
-					if(reuse){
-						reuse=(Gpar.get(Gpar.X_k,.)==G.get(G.X_k,.) & Gpar.get(Gpar.A_k,.)==G.get(G.A_k,.) & Gpar.get(Gpar.pars,.)==G.get(G.pars,.))
-						if(reuse & item_of_par[k]!=current_item){
+					if(reuse_rows){
+						reuse_rows=(Gpar.get(Gpar.X_k,.)==G.get(G.X_k,.) & Gpar.get(Gpar.A_k,.)==G.get(G.A_k,.) & Gpar.get(Gpar.pars,.)==G.get(G.pars,.))
+						if(reuse_rows & item_of_par[k]!=current_item){
 							// Restore the previous item's fitted rows before saving the next subset.
-							if(rows(affected)) weighted[affected,.]=saved
+							if(rows(affected)) cache.weighted[affected,.]=saved
 							current_item=item_of_par[k]
-							small_points=cdm_category_rows(point_Uigc[.,1],current_item,rows(weighted),affected)
+							small_points=cdm_category_rows(point_Uigc[.,1],current_item,rows(cache.weighted),affected)
 							if(rows(affected)){
-								saved=weighted[affected,.]
+								saved=cache.weighted[affected,.]
 								Gsmall.put(Gsmall.n_uniq,1,rows(affected))
 							}
 						}
 					}
-					if(reuse & rows(affected)){
-						weighted[affected,.]=eE_step(Qpar,Gsmall,small_points)
-						em_step_results = em_step(Qpar, Gpar, point_Uigc,point_Fg, 0,N_iter_NRF,crit_par,weighted)
+					if(reuse_groups){
+						cache.changed=update_groups[k,.]
+						for(g=1;g<=N_gr;g++){
+							if(cache.changed[g]) continue
+							if(X_k_upd_quad[g,.]!=reset_X[g,.] | Gpar.get(Gpar.A_k,g)!=reset_A[g,.] |
+								Gpar.get(Gpar.pars,g)!=reset_pars[g,.]) cache.changed[g]=1
+						}
+					}
+					else if(reuse_rows & rows(affected)){
+						cache.weighted[affected,.]=eE_step(Qpar,Gsmall,small_points)
+					}
+					if(reuse_groups | (reuse_rows & rows(affected))){
+						em_step_results = em_step(Qpar, Gpar, point_Uigc,point_Fg, 0,N_iter_NRF,crit_par,cache)
 					}
 					else em_step_results = em_step(Qpar, Gpar, point_Uigc,point_Fg, 0,N_iter_NRF,crit_par)
 					long_final_estimates_par_plus1 = create_long_vector(Qpar,Gpar,"pars")
@@ -4097,15 +4139,14 @@ mata:
 		return(selectindex(n_par:>n_fix))
 	}
 
-	pointer colvector em_step(_Q, _G , pointer matrix point_Uigc, pointer matrix point_Fg , real scalar upd_quad_betw_em, real scalar N_iter_NRF, real scalar crit_par, | real matrix weighted){
+	pointer colvector em_step(_Q, _G , pointer matrix point_Uigc, pointer matrix point_Fg , real scalar upd_quad_betw_em, real scalar N_iter_NRF, real scalar crit_par, | struct cdm_cache cache){
 
 		class ITEMS scalar Q
 		Q=_Q
 		class GROUPS scalar G
 		G=_G
 
-		if(args()==8) e_step_results = e_step(Q, G,point_Uigc,point_Fg,weighted)
-		else e_step_results = e_step(Q, G,point_Uigc,point_Fg)
+		e_step_results = e_step(Q, G,point_Uigc,point_Fg,cache)
 		logL			= *e_step_results[1]
 		A_k_estimated	= *e_step_results[2]
 		p_ik			= *e_step_results[3]
@@ -4193,7 +4234,7 @@ mata:
 	}
 
 
-	pointer colvector e_step(_Q, _G, pointer matrix point_Uigc, pointer matrix point_Fg, | real matrix weighted){
+	pointer colvector e_step(_Q, _G, pointer matrix point_Uigc, pointer matrix point_Fg, | struct cdm_cache cache){
 
 		class ITEMS scalar Q
 		Q=_Q
@@ -4207,20 +4248,32 @@ mata:
 		K=cols(G.get(G.A_k,.))
 		N_gr=G.n
 
-		A_k_estimated = J(K,N_gr,.)
-		f_ik = J(I,0,.)
-		p_ik = J(I,0,.)
-		p_ck = J(I_c,0,.)
-		logL = J(N_gr,1,0)
+		// Copy the baseline before overwriting the columns for affected groups.
+		if(rows(cache) & N_gr>1){
+			groups=selectindex(cache.changed')
+			logL=(*cache.baseline[1])[.,.]
+			A_k_estimated=(*cache.baseline[2])[.,.]
+			p_ik=(*cache.baseline[3])[.,.]
+			p_ck=(*cache.baseline[4])[.,.]
+			f_ik=(*cache.baseline[5])[.,.]
+		}
+		else{
+			groups=1::N_gr
+			logL=J(N_gr,1,0)
+			A_k_estimated=J(K,N_gr,.)
+			p_ik=J(I,K*N_gr,0)
+			p_ck=J(I_c,K*N_gr,.)
+			f_ik=J(I,K*N_gr,0)
+		}
 
 		class ITEMS scalar Qg
 		class GROUPS scalar Gg
-
-		for(g=1;g<=N_gr;g++){
-
+		observed=Q.get(Q.g_tot,.)
+		for(j=1;j<=rows(groups);j++){
+			g=groups[j]
 			Fg = *point_Fg[g]
 
-			itemselectrange_g=select((1::I),Q.get(Q.g_tot,.)[.,g]:>0)
+			itemselectrange_g=selectindex(observed[.,g]:>0)
 
 			Qg=selectQ(Q,itemselectrange_g)
 			Gg=selectG(G,g)
@@ -4228,7 +4281,7 @@ mata:
 			I_g = Qg.n
 
 			// CDM can supply all weighted rows for a single group before normalisation.
-			if(args()==5 & N_gr==1) PXk_Uj = weighted
+			if(rows(cache) & N_gr==1) PXk_Uj = cache.weighted
 			else PXk_Uj = eE_step(Qg, Gg, point_Uigc[.,g])
 			logL[g] = sum( Fg :* ln(rowsum(PXk_Uj)) )
 			PXk_Uj = PXk_Uj :/ rowsum(PXk_Uj)
@@ -4258,13 +4311,10 @@ mata:
 				}
 			}
 
-			temp=J(I,K,0)
-			temp[itemselectrange_g,.]=f_ik_g
-			f_ik=f_ik,temp
-			temp = J(I,K,0)
-			temp[itemselectrange_g,.]=p_ik_g
-			p_ik=p_ik,temp
-			p_ck=p_ck,p_ck_g
+			cols_g=((g-1)*K+1)::(g*K)
+			f_ik[itemselectrange_g,cols_g]=f_ik_g
+			p_ik[itemselectrange_g,cols_g]=p_ik_g
+			if(I_c) p_ck[.,cols_g]=p_ck_g
 
 			if(g>1-sum(G.get(G.cns,1):==0)){
 				A_k_estimated[.,g] =(colsum(Fg :* PXk_Uj)/G.get(G.n_total,g))'
