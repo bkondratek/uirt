@@ -1747,8 +1747,11 @@ mata:
 			where=(1::rows(GROUPS_DATA))
 		}
 		toreturn=*(*GROUPS_DATA[where[1]])[what]
+		if(rows(where)==1) return(toreturn)
+		if(rows(where)==2) return(toreturn\*(*GROUPS_DATA[where[2]])[what])
+		toreturn=J(rows(where),1,toreturn)
 		for(i=2;i<=rows(where);i++){
-			toreturn=toreturn\*(*GROUPS_DATA[where[i]])[what]
+			toreturn[i,.]=*(*GROUPS_DATA[where[i]])[what]
 		}
 		return(toreturn)
 	}
