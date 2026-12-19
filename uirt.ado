@@ -4019,6 +4019,21 @@ mata:
 	}
 
 
+	// Only items with more than two categories occupy rows in p_ck.
+	real colvector p_ck_ends(real colvector n_cat){
+		return(runningsum(n_cat :* (n_cat:>2)))
+	}
+
+	// An empty selection keeps the full scoring path.
+	real colvector repeat_items(class ITEMS scalar Q){
+		n_fix=Q.get(Q.n_fix,.)
+		if(!any(n_fix)) return(J(0,1,.))
+		n_par=Q.get(Q.n_par,.)
+		if(all(n_par:>n_fix)) return(J(0,1,.))
+		if(any(n_par:!=Q.get(Q.n_par_model,.)) | any(n_fix:>n_par)) return(J(0,1,.))
+		return(selectindex(n_par:>n_fix))
+	}
+
 	pointer colvector em_step(_Q, _G , pointer matrix point_Uigc, pointer matrix point_Fg , real scalar upd_quad_betw_em, real scalar N_iter_NRF, real scalar crit_par){
 
 		class ITEMS scalar Q
@@ -4067,8 +4082,24 @@ mata:
 
 		pars_0=Q.get(Q.pars,.)
 		Q.put(Q.pars,., ( Q.get(Q.pars,.) :+ m_step(Q,X_k, f_ik, p_ik, p_ck,0) ) )
+		class ITEMS scalar Qfree
 		for(iter_NRF=2;iter_NRF<=N_iter_NRF;iter_NRF++){
-			if((max(abs(Q.get(Q.delta,.)))>crit_par/10)){
+			if(max(abs(Q.get(Q.delta,.)))<=crit_par/10) continue
+			// The first pass reset all deltas. Keep offsets into the original p_ck.
+			if(iter_NRF==2){
+				free_items=repeat_items(Q)
+				if(rows(free_items)){
+					Qfree=selectQ(Q,free_items)
+					f_free=f_ik[free_items,.]
+					p_free=p_ik[free_items,.]
+					end_free=J(0,1,.)
+					if(rows(p_ck)) end_free=p_ck_ends(Q.get(Q.n_cat,.))[free_items]
+				}
+			}
+			if(rows(free_items)){
+				Qfree.put(Qfree.pars,., ( Qfree.get(Qfree.pars,.) :+ m_step(Qfree,X_k, f_free, p_free, p_ck,0,end_free) ) )
+			}
+			else{
 				Q.put(Q.pars,., ( Q.get(Q.pars,.) :+ m_step(Q,X_k, f_ik, p_ik, p_ck,0) ) )
 			}
 		}
@@ -4106,7 +4137,9 @@ mata:
 		G=_G
 
 		I=Q.n
-		I_c = sum(select(Q.get(Q.n_cat,.),Q.get(Q.n_cat,.):>2))
+		categories=Q.get(Q.n_cat,.)
+		end_ck=p_ck_ends(categories)
+		I_c=end_ck[I]
 		K=cols(G.get(G.A_k,.))
 		N_gr=G.n
 
@@ -4129,7 +4162,6 @@ mata:
 			Gg=selectG(G,g)
 
 			I_g = Qg.n
-			I_c_g =	sum(select(Qg.get(Qg.n_cat,.),Qg.get(Qg.n_cat,.):>2))
 
 			PXk_Uj = eE_step(Qg, Gg, point_Uigc[.,g])
 			logL[g] = sum( Fg :* ln(rowsum(PXk_Uj)) )
@@ -4137,9 +4169,9 @@ mata:
 
 			f_ik_g = J(I_g,K,0)
 			p_ik_g = J(I_g,K,0)
-			p_ck_g = J(I_c_g,K,0)
+			p_ck_g = J(I_c,K,.)
 			for(i=1;i<=I_g;i++){
-				n_cat = Qg.get(Qg.n_cat,i)
+				n_cat = categories[itemselectrange_g[i]]
 				cat_freqs = J(n_cat,K,.)
 				for(c=1;c<=n_cat;c++){
 					ord_ic = *(*point_Uigc[i,g])[c]
@@ -4152,7 +4184,7 @@ mata:
 					p_ik_g[i,.] = cat_freqs[2,.] :/ f_ik_g[i,.]
 				}
 				else{
-					row_p_ck_g = sum(select(Qg.get(Qg.n_cat,(1::i)),Qg.get(Qg.n_cat,(1::i)):>2))-n_cat+1
+					row_p_ck_g = end_ck[itemselectrange_g[i]]-n_cat+1
 					for(c=1;c<=n_cat;c++){
 						p_ck_g[row_p_ck_g,.] = cat_freqs[c,.]:/ f_ik_g[i,.]
 						row_p_ck_g++
@@ -4166,22 +4198,7 @@ mata:
 			temp = J(I,K,0)
 			temp[itemselectrange_g,.]=p_ik_g
 			p_ik=p_ik,temp
-			temp = J(I_c,K,.)
-			if(I_c_g){
-				okrange=J(0,1,.)
-				range_start=1
-				for(i=1;i<=I;i++){
-					if(Q.get(Q.n_cat,i)>2){
-						range_stop=range_start+Q.get(Q.n_cat,i)-1
-						if(Q.get(Q.g_tot,i)[g]){
-							okrange=okrange\(range_start::range_stop)
-						}
-						range_start=range_stop+1
-					}
-				}
-			temp[okrange,.]=p_ck_g
-			}
-			p_ck=p_ck,temp
+			p_ck=p_ck,p_ck_g
 
 			if(g>1-sum(G.get(G.cns,1):==0)){
 				A_k_estimated[.,g] =(colsum(Fg :* PXk_Uj)/G.get(G.n_total,g))'
@@ -4348,7 +4365,7 @@ mata:
 	}
 
 
-	real matrix m_step(_Q, real matrix X_k,real matrix f_ik,real matrix p_ik,real matrix p_ck,real scalar delta_fisher_score){
+	real matrix m_step(_Q, real matrix X_k,real matrix f_ik,real matrix p_ik,real matrix p_ck,real scalar delta_fisher_score, | real colvector end_ck){
 
 		class ITEMS scalar Q
 		Q=_Q
@@ -4357,7 +4374,9 @@ mata:
 		K=rows(X_k)
 		N_gr=cols(X_k)
 
-		model		= (Q.get(Q.m_curr,.),strofreal(Q.get(Q.n_cat,.)))
+		categories=Q.get(Q.n_cat,.)
+		if(args()==6 & rows(p_ck)) end_ck=p_ck_ends(categories)
+		model		= (Q.get(Q.m_curr,.),strofreal(categories))
 		parameters	= Q.get(Q.pars,.)
 
 
@@ -4369,7 +4388,7 @@ mata:
 
 		for(i=1;i<=I;i++){
 
-			n_cat	= Q.get(Q.n_cat,i)
+			n_cat	= categories[i]
 			pars_i	= Q.get(Q.pars,i)
 
 			if(Q.get(Q.n_par,i)>Q.get(Q.n_fix,i)){
@@ -4535,7 +4554,7 @@ mata:
 
 		// 	pi_ck[1,.] -->cat=0
 		// 	pi_ck[n_cat,.] -->cat=n_cat-1
-					row_p_ck = sum(select(Q.get(Q.n_cat,(1::i)),Q.get(Q.n_cat,(1::i)):>2))-n_cat+1
+					row_p_ck = end_ck[i]-n_cat+1
 					pi_ck=p_ck[(row_p_ck::row_p_ck+n_cat-1),.]
 
 		// 	PiXk_0c_star[1,.] -->cat>-1, i.e. dummy constant=1 function
@@ -4634,7 +4653,7 @@ mata:
 					}
 
 					if(n_cat>2){
-						row_p_ck = sum(select(Q.get(Q.n_cat,(1::i)),Q.get(Q.n_cat,(1::i)):>2))-n_cat+1
+						row_p_ck = end_ck[i]-n_cat+1
 						pi_ck=p_ck[(row_p_ck::row_p_ck+n_cat-1),.]
 					}
 					else{
