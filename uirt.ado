@@ -1616,40 +1616,38 @@ mata:
 		if(where==.){
 			where=(1::rows(ITEMS_DATA))
 		}
+		count_prop=0
+		if(what==pars) count_prop=n_par
+		else if(what==fix) count_prop=n_fix
+		else if(what==init) count_prop=n_init
+		else if(what==cns) count_prop=n_cns
+
+		use_model=(count_prop!=0 | what==delta | what==se)
+		variable_width=use_model
+		if(!use_model) variable_width=sum(what:==(a_prior,b_prior,c_prior,chi2W_res,SX2_res,par_labs))
+		if(what==par_labs) empty=""
+		else empty=.
+		width=cols(contents)
 		for(i=1;i<=rows(where);i++){
-			if( sum(what:==(pars,fix,init,cns,delta,a_prior,b_prior,c_prior,se,chi2W_res,SX2_res,par_labs)) ){
-				if(cols(contents[i,.])){
-					if(what==par_labs){
-						empty=""
+			if(variable_width){
+				if(width){
+					max_col=.
+					if(use_model){
+						model=(*ITEMS_DATA[where[i]])[n_par_model]
+						if(model!=NULL) max_col=*model
 					}
-					else{
-						empty=.
-					}
-					max_col=max(select(1::cols(contents),contents[i,.]':!=empty))
-					temp=(*ITEMS_DATA[where[i]])[n_par_model]
-					if(temp!=NULL){
-					    temp=*temp
-    					if( sum(what:==(a_prior,b_prior,c_prior,chi2W_res,SX2_res,par_labs))==0 & temp!=. ){
-							max_col=min((temp,cols(contents[i,.])))
-						}
-					}
+					if(max_col==.) max_col=max(select(1::width,contents[i,.]':!=empty))
+					else max_col=min((max_col,width))
 					(*ITEMS_DATA[where[i]])[what]= return_pointer(contents[i,1..max_col])
 				}
 			}
 			else{
 				(*ITEMS_DATA[where[i]])[what]= return_pointer(contents[i,.])
 			}
-			if(what==fix){
-				(*ITEMS_DATA[where[i]])[n_fix]= return_pointer(nonmissing(contents[i,.]))
-			}
-			if(what==init){
-				(*ITEMS_DATA[where[i]])[n_init]= return_pointer(nonmissing(contents[i,.]))
-			}
-			if(what==pars){
-				(*ITEMS_DATA[where[i]])[n_par]= return_pointer(nonmissing(contents[i,.]))
-			}
-			if(what==cns){
-				(*ITEMS_DATA[where[i]])[n_cns]= return_pointer(sum(contents[i,.]))
+			// Counts use the full input row, even when storage is shorter.
+			if(count_prop){
+				if(count_prop==n_cns) (*ITEMS_DATA[where[i]])[count_prop]= return_pointer(sum(contents[i,.]))
+				else (*ITEMS_DATA[where[i]])[count_prop]= return_pointer(nonmissing(contents[i,.]))
 			}
 		}
 	}
