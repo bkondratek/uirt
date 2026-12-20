@@ -1884,6 +1884,11 @@ mata:
 			}
 
 
+		// Count free parameters before PCM rescaling fixes the reference SD.
+		// Postestimation reuses the fitted model with its parameters held fixed.
+		if(errors=="stored") df_m = st_numscalar("e(df_m)")
+		else df_m = 2*G.n - sum(G.get(G.cns,.)) + sum(Q.get(Q.n_par,.)) - sum(Q.get(Q.n_fix,.))
+
 // ERRORS
 		if(errors!="."){
 			if(errors=="sem" | errors=="rem" |  errors=="cdm" ){
@@ -2183,7 +2188,6 @@ mata:
 
 // SCALARS
 	stata("ereturn scalar ll="+strofreal(sum(logL),"%15.4f"))
-	df_m = G.n*2 +sum(Q.get(Q.n_par,.)) - sum(Q.get(Q.n_fix,.)) - sum(G.get(G.cns,.))
 	stata("ereturn scalar df_m="+strofreal(df_m) )
 	stata("ereturn scalar N_items="+strofreal(Q.n))
 	stata("ereturn scalar N_gr="+strofreal(G.n))
