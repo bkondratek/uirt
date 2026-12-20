@@ -172,6 +172,17 @@ uirt_chi2w *    // chi2W for all items
 
 ## Changelog
 
+### 2.3.1 (20 December 2026)
+
+- Sped up estimation and reduced memory use, particularly for large, sparse item banks with many fixed parameters.
+- Sped up the calculation of standard errors, particularly in multigroup models.
+- Corrected the signs of both P-DIF effect measures to match their documented interpretation.
+- Corrected the calculation of model degrees of freedom and the handling of parameter constraints
+  in DIF analysis for PCM models.
+- Fixed `uirt_dif` with an explicitly specified reference group and corrected the handling of `cleargraphs`.
+- Fixed DIF graphs for polytomous PCM and GPCM items and prevented previously drawn graphs
+  from being exported in repeated calls.
+
 ### 2.3.0 (16 December 2026)
 
 - Corrected the calculation of standard errors and covariances when rescaling PCM estimates.

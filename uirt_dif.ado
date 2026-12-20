@@ -1,6 +1,6 @@
 *uirt_dif.ado 
-*ver 1.1
-*2022.03.25
+*ver 1.2
+*2026.12.20
 *everythingthatcounts@gmail.com
 
 cap m: mata drop  _display_matrix_as_table()

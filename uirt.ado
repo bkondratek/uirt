@@ -1,6 +1,6 @@
 *uirt.ado
-*ver 2.3.0
-*2026.12.16
+*ver 2.3.1
+*2026.12.20
 *everythingthatcounts@gmail.com
 
 capture prog drop uirt
