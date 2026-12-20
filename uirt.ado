@@ -3231,10 +3231,10 @@ mata:
 					}
 					expsum_all_function=expsum_all_function+")"
 					expsum_all_function=subinstr(expsum_all_function,"+)",")")
-					stata_command=stata_command+"(function 1/"+expsum_all_function+", range(-4 4) clcolor(red)) || "
+					stata_command=stata_command+"(function 1/"+expsum_all_function+", range(-4 4) clcolor("+colours_vector[1]+")) || "
 					for(c=2;c<=n_cat;c++){
 						expsum_cat_function="exp("+strofreal(pars[1])+"*("+strofreal(c-1)+"*x-("+strofreal(sum(pars[2..c]))+")))"
-						stata_command=stata_command+"(function "+expsum_cat_function+"/"+expsum_all_function+", range(-4 4) clcolor("+colours_vector[c+1]+")) || "
+						stata_command=stata_command+"(function "+expsum_cat_function+"/"+expsum_all_function+", range(-4 4) clcolor("+colours_vector[c]+")) || "
 					}
 				}
 
