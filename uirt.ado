@@ -4461,7 +4461,8 @@ mata:
 			model	= (Qg.get(Qg.m_curr,i),strofreal(n_cat))
 			pars_i	= Qg.get(Qg.pars,i)
 			if(n_cat==2  & model[1]!="pcm"){
-				PiXk_0c=(1 :- f_PiXk_01(pars_i,model,X_k)) \ f_PiXk_01(pars_i,model,X_k)
+				PiXk_1=f_PiXk_01(pars_i,model,X_k)
+				PiXk_0c=(1 :- PiXk_1) \ PiXk_1
 			}
 			else{
 				PiXk_0c=f_PiXk_0c(pars_i,model,X_k)
