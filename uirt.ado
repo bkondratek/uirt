@@ -8090,11 +8090,6 @@ mata:
 
 		N_itms			= Q.n
 		itemlist	= Q.get(Q.names,.)
-		items=""
-		for(i=1;i<=N_itms;i++){
-			items=items+" "+itemlist[i]
-		}
-
 		N_obs = st_nobs()
 
 		Theta_id = select((1::N_obs),group_rec_data:!=.)
@@ -8106,7 +8101,9 @@ mata:
 	//	establishing pointers and sorting stuff
 		point_Uigc=J(N_itms,N_gr,NULL)
 		point_Fg=J(N_gr,1,NULL)
-		row_Theta_dup=1
+		block_size=128
+		offset=0
+		pattern_offset=0
 		for(g=1;g<=N_gr;g++){
 
 			Theta_id_g = select(Theta_id,group_rec_data[Theta_id]:==g)
@@ -8118,66 +8115,59 @@ mata:
 			point_item_cats_g = point_item_cats[itemselectrange_g]
 			I_g = rows(itemlist_g)
 
-			U_g=sort((st_data(Theta_id_g,itemlist_g'),Theta_id_g),(1..I_g+1))
-
-			Theta_id_sorted[ (nonmissing(Theta_id_sorted)+1) :: (nonmissing(Theta_id_sorted)+N_Theta_id_g)]=U_g[.,I_g+1]
-			U_g=U_g[.,(1..I_g)]
-
-			Fg=J(N_Theta_id_g,1,.)
-			unique_pattern_rows=J(N_Theta_id_g,1,0)
-			pattern=U_g[1,.]
-			counter=0
-			rowFg=1
-			for(j=1;j<=N_Theta_id_g;j++){
-				if(rowsum(U_g[j,.]:==pattern)==I_g){
-					counter++
-					if(j>1){
-						Theta_dup[row_Theta_dup]=Theta_dup[row_Theta_dup-1]
+			// Refine tied rows in blocks. Each rank is the first position of a
+			// response pattern in the current order. Singleton positions are final.
+			v=st_varindex(itemlist_g')
+			ids=Theta_id_g
+			active=1::N_Theta_id_g
+			rank_g=J(N_Theta_id_g,1,1)
+			for(lo=1;lo<=I_g;lo=lo+block_size){
+				hi=min((lo+block_size-1,I_g))
+				U_g=(rank_g[active],st_data(ids[active],v[lo..hi]))
+				// Break ties by the original observation number, as in the full sort.
+				idx=order((U_g,ids[active]),1..(cols(U_g)+1))
+				ids[active]=ids[active[idx]]
+				tied=J(rows(active),1,0)
+				pattern=U_g[idx[1],.]
+				first=active[1]
+				for(j=2;j<=rows(active);j++){
+					current=U_g[idx[j],.]
+					if(current==pattern){
+						tied[j-1]=1
+						tied[j]=1
 					}
 					else{
-						if(g==1){
-							Theta_dup[row_Theta_dup]=1
-						}
-						else{
-							Theta_dup[row_Theta_dup]=max(Theta_dup)+1
-						}
+						first=active[j]
+						pattern=current
 					}
+					rank_g[active[j]]=first
 				}
-				else{
-					unique_pattern_rows[j-1]=1
-					Fg[rowFg]=counter
-					Theta_dup[row_Theta_dup]=Theta_dup[row_Theta_dup-1]+1
-					pattern=U_g[j,.]
-					counter=1
-					rowFg++
-				}
-				row_Theta_dup++
-			}
-			Fg[rowFg]=counter
-			unique_pattern_rows[j-1]=1
-			U_g=select(U_g,unique_pattern_rows)
-
-	//	establishing pointer to fweights
-				point_Fg[g]=return_pointer(Fg[1::nonmissing(Fg)])
-
-	//	establishing pointers to category ranges
-				for(i=1;i<=I_g;i++){
-					point_Uigc[i,g]=&return_category_range_pointers(*point_item_cats_g[i],U_g[.,i])
-				}
+				U_g=J(0,0,.)
+				active=select(active,tied)
+				if(!rows(active)) break
 			}
 
+			span=(offset+1)::(offset+N_Theta_id_g)
+			Theta_id_sorted[span]=ids
+			Theta_dup[span]=pattern_offset:+runningsum(rank_g:==(1::N_Theta_id_g))
+			ranges=panelsetup(rank_g,1)
+			point_Fg[g]=return_pointer(ranges[.,2]-ranges[.,1]:+1)
+			offset=offset+N_Theta_id_g
+			pattern_offset=pattern_offset+rows(ranges)
 
-
-	// getting rid of these huge matrices
-			Theta_id_g=J(0,0,.)
-			Fg=J(0,0,.)
-			U_g=J(0,0,.)
-			G.data=J(0,0,.)
-
-			for(g=1;g<=N_gr;g++){
-				G.put(G.n_uniq,g,rows(*point_Fg[g]))
-				G.put(G.n_total,g,sum(*point_Fg[g]))
+			// Read one response per pattern for every item, including unsorted columns.
+			if(rows(ranges)<N_Theta_id_g) ids=ids[ranges[.,1]]
+			for(i=1;i<=I_g;i++){
+				point_Uigc[i,g]=&return_category_range_pointers(*point_item_cats_g[i],st_data(ids,v[i]))
 			}
+		}
+
+		G.data=J(0,0,.)
+
+		for(g=1;g<=N_gr;g++){
+			G.put(G.n_uniq,g,rows(*point_Fg[g]))
+			G.put(G.n_total,g,sum(*point_Fg[g]))
+		}
 
 		results = J(4,1,NULL)
 		results[1] = &point_Uigc
