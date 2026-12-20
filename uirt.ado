@@ -2927,10 +2927,12 @@ mata:
 				display("")
 			}
 			stata("display %10s "+char(34)+"LR"+char(34)+" _col(10)  %10s "+char(34)+"p-value"+char(34)+" _col(20)  %10s "+char(34)+"P-DIF|GR"+char(34)+" _col(30)  %10s "+char(34)+"P-DIF|GF"+char(34))
-			stata("display %10.4f "+strofreal(LR)+" _col(10) %10.4f "+strofreal(pvalue)+" _col(20) %10.4f "+strofreal(mean2GR-mean1GR)+" _col(30) %10.4f "+strofreal(mean1GF-mean2GF))
+			pdif_GR = mean1GR-mean2GR
+			pdif_GF = mean2GF-mean1GF
+			stata("display %10.4f "+strofreal(LR)+" _col(10) %10.4f "+strofreal(pvalue)+" _col(20) %10.4f "+strofreal(pdif_GR)+" _col(30) %10.4f "+strofreal(pdif_GF))
 
 
-			dif_results[i,.]=(LR,pvalue,mean2GR-mean1GR, mean1GF-mean2GF, mean1GR,mean2GR,mean1GF,mean2GF)
+			dif_results[i,.]=(LR,pvalue,pdif_GR,pdif_GF, mean1GR,mean2GR,mean1GF,mean2GF)
 
 			Qdif=cloneQ(selectQ(Qdif,(I::I+1)))
 
