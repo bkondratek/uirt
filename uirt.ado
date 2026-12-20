@@ -129,6 +129,7 @@ syntax [varlist] [if] [in] [, GRoup(str asis)  pcm(varlist) gpcm(varlist) GUEssi
 					if(lower("`errors'")=="stored" & `fix_V_greenlight'){
 						local errors=lower("`errors'")
 						m: stored_V=st_matrix("e(V)")
+						tempname stored_cns
 					}
 					else{
 						di as err "{p 0 2}errors(stored) require fix(prev) or fix(form()){p_end}"
@@ -1903,9 +1904,27 @@ mata:
 				Q.put(Q.se,.,uncreate_long_vector(Q, G, se,0))
 				G.put(G.se,.,uncreate_long_vector(Q, G, se,1))
 
-				Q.put(Q.cns,.,  ((Q.get(Q.se,.):==0) :* ((Q.get(Q.se,.):*0):+1)) )
-				G.put(G.cns,.,  (G.get(G.se,.):==0) )
-				eret_Cns=create_long_Cns_matrix(Q,G)
+				pcm_rows=J(0,1,.)
+				if(rows(diflist)) pcm_rows=selectindex(Q.get(Q.m_curr,.):=="pcm")
+				if(rows(pcm_rows)){
+					// After PCM rescaling even a fixed threshold can have a positive SE.
+					stata("matrix "+st_local("stored_cns")+" = get(Cns)")
+					eret_Cns=st_matrix(st_local("stored_cns"))
+					if(cols(eret_Cns)!=cols(V)+1) _error(3200)
+					// Omit the right-hand side of the stored constraint equations.
+					fixed=colsum(abs(eret_Cns[.,1..cols(V)]))':>0
+					item_cns=uncreate_long_vector(Q,G,fixed,0)
+
+					// Inline DIF holds every PCM slope fixed, including the first.
+					item_cns[pcm_rows,1]=J(rows(pcm_rows),1,1)
+					Q.put(Q.cns,.,item_cns)
+					G.put(G.cns,.,uncreate_long_vector(Q,G,fixed,1))
+				}
+				else{
+					Q.put(Q.cns,.,  ((Q.get(Q.se,.):==0) :* ((Q.get(Q.se,.):*0):+1)) )
+					G.put(G.cns,.,  (G.get(G.se,.):==0) )
+					eret_Cns=create_long_Cns_matrix(Q,G)
+				}
 
 				Q.put(Q.fix,.,  Q.get(Q.pars,.):/Q.get(Q.cns,.) )
 
