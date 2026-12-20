@@ -4482,9 +4482,10 @@ mata:
 	}
 
 
-	real matrix m_step(_Q, real matrix X_k,real matrix f_ik,real matrix p_ik,real matrix p_ck,real scalar delta_fisher_score, | real colvector end_ck){
+	real matrix m_step(_Q, real matrix X_k,real matrix f_ik,real matrix p_ik,real matrix p_ck,real scalar delta_fisher, | real colvector end_ck){
 
 		class ITEMS scalar Q
+		if(delta_fisher!=0 & delta_fisher!=1) _error("m_step() requires 0 for deltas or 1 for Fisher information")
 		Q=_Q
 
 		I=Q.n
@@ -4559,18 +4560,14 @@ mata:
 					if(Q.get(Q.n_fix,i)){
 						free	= 1:-Q.get(Q.cns,i)
 						Fisher	= Fisher	:*cross(free,free)
-						Score_gk= Score_gk	:*free'
 						Score	= Score		:*free'
 					}
 
-					if(delta_fisher_score==0){
+					if(delta_fisher==0){
 						Q.put(Q.delta, i, (invsym(Fisher)*Score)')
 					}
-					if(delta_fisher_score==1){
+					if(delta_fisher==1){
 						return(Fisher)
-					}
-					if(delta_fisher_score==2){
-						return(Score_gk)
 					}
 
 				}
@@ -4643,18 +4640,14 @@ mata:
 					if(Q.get(Q.n_fix,i)){
 						free	= 1:-Q.get(Q.cns,i)
 						Fisher	= Fisher	:*cross(free,free)
-						Score_gk= Score_gk	:*free'
 						Score	= Score		:*free'
 					}
 
-					if(delta_fisher_score==0){
+					if(delta_fisher==0){
 						Q.put(Q.delta, i, (invsym(Fisher)*Score)')
 					}
-					if(delta_fisher_score==1){
+					if(delta_fisher==1){
 						return(Fisher)
-					}
-					if(delta_fisher_score==2){
-						return(Score_gk)
 					}
 
 				}
@@ -4706,7 +4699,6 @@ mata:
 					a=pars_i[1]
 
 					Score_gk	= J(n_cat,N_gr*K,.)
-					Score		= J(n_cat,1,.)
 					Fisher 		= J(n_cat,n_cat,0)
 
 		// summation over categories cat\in{0...n_cat-2}
@@ -4737,24 +4729,19 @@ mata:
 		// reordering parameters
 					Fishertemp=Fisher[.,n_cat],Fisher[.,1..n_cat-1]
 					Fisher=Fishertemp[n_cat,.]\Fishertemp[1::n_cat-1,.]
-					Score_gk=Score_gk[n_cat,.]\Score_gk[1::n_cat-1,.]
 					Score=Score[n_cat]\Score[1::n_cat-1]
 
 					if(Q.get(Q.n_fix,i)){
 						free	= 1:-Q.get(Q.cns,i)
 						Fisher	= Fisher	:*cross(free,free)
-						Score_gk= Score_gk	:*free'
 						Score	= Score		:*free'
 					}
 
-					if(delta_fisher_score==0){
+					if(delta_fisher==0){
 						Q.put(Q.delta, i, (invsym(Fisher)*Score)')
 					}
-					if(delta_fisher_score==1){
+					if(delta_fisher==1){
 						return(Fisher)
-					}
-					if(delta_fisher_score==2){
-						return(Score_gk)
 					}
 
 
@@ -4866,45 +4853,34 @@ mata:
 					// reordering parameters
 					Fishertemp=Fisher[.,n_cat],Fisher[.,1..n_cat-1]
 					Fisher=Fishertemp[n_cat,.]\Fishertemp[1::n_cat-1,.]
-					Score_gk=Score_gk[n_cat,.]\Score_gk[1::n_cat-1,.]
 					Score=Score[n_cat]\Score[1::n_cat-1]
 
 					if(Q.get(Q.n_fix,i)){
 						free	= 1:-Q.get(Q.cns,i)
 						Fisher	= Fisher	:*cross(free,free)
-						Score_gk= Score_gk	:*free'
 						Score	= Score		:*free'
 					}
 
-					if(delta_fisher_score==0){
+					if(delta_fisher==0){
 						Q.put(Q.delta, i, (invsym(Fisher)*Score)')
 					}
-					if(delta_fisher_score==1){
+					if(delta_fisher==1){
 						return(Fisher)
-					}
-					if(delta_fisher_score==2){
-						return(Score_gk)
 					}
 
 				}
 
 			}
 			else{
-				if(delta_fisher_score==1){
-					//return(Fisher)
+				if(delta_fisher==1){
 					return(J(nonmissing(parameters[i,.]),nonmissing(parameters[i,.]),0))
-					return(J(Q.get(Q.n_par,i),Q.get(Q.n_par,i),0))
-				}
-				if(delta_fisher_score==2){
-					//return(Score_gk)
-					return(J(Q.get(Q.n_par,i),N_gr*K,0))
 				}
 				Q.put(Q.delta, i, (pars_i*0) )
 			}
 
 		}
 
-		if(delta_fisher_score==0){
+		if(delta_fisher==0){
 			return(Q.get(Q.delta, .))
 		}
 	}
@@ -5238,15 +5214,6 @@ mata:
 
 		stata("qui drop " + X_var)
 
-	}
-
-
-	function grm_dummy(real matrix Ui , real scalar max_cat){
-		Ui_dummy = J(rows(Ui),max_cat,.)
-		for(c=1;c<=max_cat;c++){
-			Ui_dummy[.,c] = (Ui :> (c-1))
-		}
-		return(Ui_dummy)
 	}
 
 
@@ -6351,27 +6318,6 @@ mata:
 		}
 		return(pointer_vector)
 	}
-
-
-	function restrict_point_Uigc(real matrix item_range, real matrix item_group_totalobs,  pointer matrix point_Uigc){
-
-	 	point_Uigc_restricted=J(rows(point_Uigc),cols(point_Uigc),NULL)
-	 	N_gr=cols(item_group_totalobs)
-	 	I=rows(item_group_totalobs)
-	 	for(g=1;g<=N_gr;g++){
-	 		point_Uigc_G=J(0,1,NULL)
-	 		for(i=1;i<=I;i++){
-		 		if(item_group_totalobs[i,g]>0 & sum(item_range:==i)>0){
-		 			i_g = sum(item_group_totalobs[1::i,g]:>0)
-		 			point_Uigc_G=point_Uigc_G\point_Uigc[i_g,g]
-		 		}
-		 	}
-		 	if(rows(point_Uigc_G)){
-		 		point_Uigc_restricted[1::rows(point_Uigc_G),g]=point_Uigc_G
-		 	}
-	 	}
-	 	return(point_Uigc_restricted)
-	 }
 
 
 	function return_group_item_info(_Q,string scalar catimatrix, string scalar touse, string scalar group, real scalar ref){
