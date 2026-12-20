@@ -1115,6 +1115,14 @@ syntax varlist [, ATTempts(integer 5) LRcrit(numlist max=1 >0 <=1)]
 	sreturn local guess_lrcrit="`lrcrit'"
 end
 
+cap program drop __uirt_graph_name
+program define __uirt_graph_name
+	syntax [, NAME(string) *]
+	local 0 `name'
+	syntax [name(name=graph_name)] [, REPLACE]
+	c_local uirt_graph_name `graph_name'
+end
+
 cap program drop __icc_option
 program define __icc_option, sclass
 syntax varlist [, bins(numlist integer max=1 >=1) Format(str) CLeargraphs NOObs pv pvbin(numlist max=1 >=100 <=100000) Colors(str) tw(str asis) PREFix(str) SUFfix(str)]
@@ -3458,18 +3466,7 @@ mata:
 				}
 				stata_command=stata_command+",  legend(cols(2) order(1 "+char(34)+"P(item="+title_cat+"|{&theta};GR)"+char(34)+" "+strofreal(2+shift_legend[1])+" "+char(34)+"{&psi}({&theta};GR)"+char(34)+" "+strofreal(3+shift_legend[1])+" "+char(34)+"P(item="+title_cat+"|{&theta};GF)"+char(34)+" "+strofreal(4+sum(shift_legend))+" "+char(34)+"{&psi}({&theta};GF)"+char(34)+" )) xtitle("+char(34)+thetan+char(34)+") xscale(range(-4 4)) ytitle("+char(34)+"P("+itemname+"="+title_cat+")"+char(34)+") yscale(range(0 1)) ylabel(0(0.2)1) graphregion(color(white)) bgcolor(white) "+icc_twoway
 
-				if( cleargraphs | strpos(icc_twoway,"name"+char(40)) ){
-					gr_name=""
-				}
-				else{
-					gr_name=" name("+filename+")"
-					stata("cap graph drop "+filename)
-				}
-				stata_command=stata_command+gr_name
-
-				stata(stata_command)
-
-				graph_save(icc_format, filename)
+				draw_and_save_graph(stata_command, filename, icc_format, icc_twoway, cleargraphs)
 
 			}
 
@@ -3533,19 +3530,7 @@ mata:
 
 						stata_command=stata_command+", legend(off) xtitle("+char(34)+thetan+char(34)+") xscale(range(-4 4)) ytitle("+char(34)+"P("+itemname+"="+title_cat+")"+char(34)+") yscale(range(0 1)) ylabel(0(0.2)1) graphregion(color(white)) bgcolor(white) graphregion(margin(r="+marginsize+"))"+ catcaption	+icc_twoway
 
-						if( cleargraphs | strpos(icc_twoway,"name"+char(40)) ){
-							gr_name=""
-						}
-						else{
-							gr_name=" name("+filename+")"
-							stata("cap graph drop "+filename)
-						}
-						stata_command=stata_command+gr_name
-
-
-						stata(stata_command)
-
-						graph_save(icc_format, filename)
+						draw_and_save_graph(stata_command, filename, icc_format, icc_twoway, cleargraphs)
 
 						if(icc_obs==1){
 							stata( "qui drop "+(*icc_graph_emppoints_res[2]) )
@@ -3631,19 +3616,7 @@ mata:
 
 							stata_command=stata_command+", legend(off) xtitle("+char(34)+thetan+char(34)+") xscale(range(-4 4)) ytitle("+char(34)+"E("+itemname+"|{&theta})"+char(34)+") yscale(range(" + y_range + ")) ylabel(" + y_labs + ") graphregion(color(white)) bgcolor(white)" + icc_twoway
 
-							if( cleargraphs | strpos(icc_twoway,"name"+char(40)) ){
-								gr_name=""
-							}
-							else{
-								gr_name=" name("+filename+")"
-								stata("cap graph drop "+filename)
-							}
-							stata_command=stata_command+gr_name
-
-
-							stata(stata_command)
-
-							graph_save(icc_format, filename)
+							draw_and_save_graph(stata_command, filename, icc_format, icc_twoway, cleargraphs)
 						}
 
 						if(icc_obs==1){
@@ -3705,19 +3678,7 @@ mata:
 
 				stata_command=stata_command+", legend(off) xtitle("+char(34)+thetan+char(34)+") xscale(range(-4 4)) ytitle("+char(34)+"E(X|{&theta})"+char(34)+") yscale(range(" + y_range + ")) ylabel(" + y_labs + ") graphregion(color(white)) bgcolor(white)" + icc_twoway
 
-				if( cleargraphs | strpos(icc_twoway,"name"+char(40)) ){
-					gr_name=""
-				}
-				else{
-					gr_name=" name("+filename+")"
-					stata("cap graph drop "+filename)
-				}
-				stata_command=stata_command+gr_name
-
-
-				stata(stata_command)
-
-				graph_save(icc_format, filename)
+				draw_and_save_graph(stata_command, filename, icc_format, icc_twoway, cleargraphs)
 
 				if(icc_obs==1){
 					stata( "qui drop "+tempvarlist )
@@ -8221,25 +8182,41 @@ mata:
 
 	}
 
-	void graph_save(string scalar icc_format, string scalar filename){
+	void draw_and_save_graph(string scalar command, string scalar filename, string scalar icc_format,
+	                         string scalar twoway, real scalar cleargraphs){
+		// The graph in memory and its file need not have the same name.
+		graph_name="Graph"
+		name_option=""
+		if(strpos(twoway,"name"+char(40))){
+			stata("__uirt_graph_name, "+twoway)
+			if(st_local("uirt_graph_name")!="") graph_name=st_local("uirt_graph_name")
+		}
+		else if(!cleargraphs){
+			graph_name=filename
+			stata("cap graph drop "+graph_name)
+			name_option=" name("+graph_name+")"
+		}
+		stata(command+name_option)
+
+		export_name=" name("+graph_name+")"
 		if(icc_format=="gph"){
-			stata("qui graph save "+filename+", replace")
+			stata("qui graph save "+graph_name+" "+filename+", replace")
 		}
 		if(icc_format=="eps"){
-				stata("qui graph export "+filename+".eps,  mag(200)  replace")
+			stata("qui graph export "+filename+".eps,"+export_name+" mag(200) replace")
 		}
 		if(icc_format=="png"){
 			if("`c(os)'"=="Windows"){
-				stata("qui graph export "+filename+".png, width(1244) replace")
+				stata("qui graph export "+filename+".png,"+export_name+" width(1244) replace")
 			}
 			if("`c(os)'"=="Unix"){
 
 				if(fileexists(filename+".png")){
 					unlink(filename+".png")
 				}
-				errcode = _stata("cap graph export "+filename+".png, width(1244) replace")
+				errcode = _stata("cap graph export "+filename+".png,"+export_name+" width(1244) replace")
 				if(errcode | fileexists(filename+".png")==0 ){
-					stata("qui graph export "+filename+".eps,  mag(200)  replace")
+					stata("qui graph export "+filename+".eps,"+export_name+" mag(200) replace")
 					stata("! gs -dSAFER -dEPSCrop -r160 -sDEVICE=pngalpha -o "+filename+".png "+filename+".eps")
 					if(fileexists(filename+".png")){
 						unlink(filename+".eps")
