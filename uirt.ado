@@ -1951,7 +1951,7 @@ mata:
 				G.put(G.se,.,uncreate_long_vector(Q, G, se,1))
 
 				pcm_rows=J(0,1,.)
-				if(rows(diflist)) pcm_rows=selectindex(Q.get(Q.m_curr,.):=="pcm")
+				if(rows(diflist) | sum(Q.get(Q.fit_sx2,.))) pcm_rows=selectindex(Q.get(Q.m_curr,.):=="pcm")
 				if(rows(pcm_rows)){
 					// After PCM rescaling even a fixed threshold can have a positive SE.
 					stata("matrix "+st_local("stored_cns")+" = get(Cns)")
@@ -1961,7 +1961,7 @@ mata:
 					fixed=colsum(abs(eret_Cns[.,1..cols(V)]))':>0
 					item_cns=uncreate_long_vector(Q,G,fixed,0)
 
-					// Inline DIF holds every PCM slope fixed, including the first.
+					// DIF and S-X2 item counts treat every PCM slope as fixed, including the first.
 					item_cns[pcm_rows,1]=J(rows(pcm_rows),1,1)
 					Q.put(Q.cns,.,item_cns)
 					G.put(G.cns,.,uncreate_long_vector(Q,G,fixed,1))
@@ -6676,6 +6676,15 @@ mata:
 		
 		V_rownames = create_long_vector_pars_colnames(Q, Gx, rows(V))'
 
+		// PCM rescaling can give an internally fixed item parameter nonzero variance.
+		// Keep its partial derivative for the full reported V without changing item counts.
+		rescaled_fixed = J(0,1,.)
+		if(anyof(V_rownames[.,2],"pcm_a")){
+			var = diagonal(V)
+			rescaled_fixed = selectindex((create_long_vector(Q,Gx,"cns"):==1) :&
+				(V_rownames[.,2]:!="pcm_a") :& (var:>0) :& (var:<.))
+		}
+
 		sx2_S_Nik_results = sx2_S_Nik(Q.get(Q.viable_sx2,.), point_Uigc, point_Fg)
 		S = *sx2_S_Nik_results[1]
 		Nik_obs = *sx2_S_Nik_results[2]
@@ -6703,13 +6712,13 @@ mata:
 						
 			if(sx2_control[3]){ // if_gradient_all
 				v_i_range = (1::rows(V))
-				differentiate_EikPSk_results = differentiate_EikPSk(Q, Gx, item_indx[i], rows(*LW_results[1]), v_i_range, sx2_control)
+				differentiate_EikPSk_results = differentiate_EikPSk(Q, Gx, item_indx[i], rows(*LW_results[1]), v_i_range, sx2_control, rescaled_fixed)
 				v_i = V
 			}
 			else{
 				v_i_range = select((1::rows(V)), V_rownames[.,1]:== Q.get(Q.names,item_indx[i]))
 				if(sx2_control[6]==0){ // if_analytical_dEik
-					differentiate_EikPSk_results = differentiate_EikPSk(Q, Gx, item_indx[i], rows(*LW_results[1]), v_i_range, sx2_control)
+					differentiate_EikPSk_results = differentiate_EikPSk(Q, Gx, item_indx[i], rows(*LW_results[1]), v_i_range, sx2_control, rescaled_fixed)
 				}
 				v_i = V[v_i_range,v_i_range'] // TDL - work out the 1plm case (the issue with common a estimated as sd, and error transfered to the 1st item)
 			}
@@ -6956,7 +6965,7 @@ mata:
 	}
 
 	
-	pointer differentiate_EikPSk(class ITEMS scalar Q, class GROUPS scalar Gx, real scalar item_for_fit, real scalar n_sc, real colvector v_i_range, real colvector sx2_control){
+	pointer differentiate_EikPSk(class ITEMS scalar Q, class GROUPS scalar Gx, real scalar item_for_fit, real scalar n_sc, real colvector v_i_range, real colvector sx2_control, real colvector rescaled_fixed){
 
 		long_final_estimates=create_long_vector(Q,Gx,"pars")
 		N_par=rows(long_final_estimates)
@@ -6964,6 +6973,7 @@ mata:
 		Cns_ind = colsum(lowertriangle(Cns_matrix'*Cns_matrix))
 		rasch_ind= (colsum(Cns_matrix) :- Cns_ind):!=0
 		rasch_idx = select((1::N_par),rasch_ind')
+		if(rows(rescaled_fixed)) Cns_ind[rescaled_fixed] = J(1,rows(rescaled_fixed),0)
 		if(N_par!=rows(v_i_range)){
 			for(par=1;par<=N_par;par++){
 				if(!anyof(v_i_range,par)){
