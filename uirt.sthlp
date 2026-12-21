@@ -102,7 +102,7 @@
 {synopt:{opt crit_ll(#)}} stopping rule - relative change in logL between EM iterations; default: crit_ll(1e-9) {p_end}
 {synopt:{opt crit_par(#)}} stopping rule - maximum absolute change in parameter values between EM iterations; default: crit_par(1e-4) {p_end}
 {synopt:{opt an:egative}} allow items with negative discrimination {p_end}
-{synopt:{opt err:ors(str)}} method for computation of standard errors (cdm|rem|sem|cp); default: err(cdm){p_end}
+{synopt:{opt err:ors(str)}} standard errors (cdm|rem|sem|cp). CDM is the default. CP is usually faster.{p_end}
 {synopt:{opt pr:iors(varlist [,opts])}} dichotomous items to estimate with priors {synoptset 25 tabbed}{p_end}
 {synopt:{it:opts:}}{p_end}
 {synopt:{opt a:normal(#,#)}} parameters of normal prior for discrimination parameter {p_end}
@@ -567,13 +567,21 @@ If you want to keep such items in the model and estimate their parameters, you h
 Default value is 1e-4.
 
 {phang}
-{opt err:ors(str)} is used to choose a method for computation of standard errors of estimated parameters. 
-There are four methods available. Three methods (CDM,REM,SEM) are taking the approach of differentiation of the EM mapping
-and one (CP) is based on Louis's (1982) cross-product approach. 
-The methods will be briefly described in order of recommendation.
-See Jamshidian & Jennrich (2000) for a general overview of these methods.
-CDM (centered difference method) for numerical differentiation of EM mapping is the default option and is recommended for reporting standard errors.
-CP (cross-product) by Louis's method is considerably faster but biased - use it when errors are of lesser importance and want to speed up the computation.
+{opt err:ors(str)} selects the method for computing standard errors.
+CDM, REM and SEM differentiate the EM mapping. CP uses the cross-product approach described by Louis (1982).
+See Jamshidian & Jennrich (2000) for an overview of these methods.
+
+{pmore}
+{cmd:errors(cdm)} uses centered differences to differentiate the EM mapping.
+CDM is the default and is generally recommended when accurate standard errors are particularly important.
+
+{pmore}
+{cmd:errors(cp)} estimates the information matrix by summing the outer products of individual marginal likelihood scores.
+For each response pattern, CP averages the complete-data scores over the posterior distribution of ability and weights the resulting outer product by the pattern frequency.
+CP is usually considerably faster than CDM. In smaller samples, CP may produce more variable standard errors and somewhat conservative confidence intervals.
+With {opt priors()}, CP evaluates the scores at the penalised estimates but does not include the curvature of the item parameter priors.
+
+{pmore}
 REM (Richardson extrapolation method) for differentiation of EM mapping is (unnecessarily) more precise that CDM, at cost of doubling the computational expense.
 SEM (supplemented EM) for differentiation of EM mapping usually takes the most time and is unstable - not recommended, included for research purposes.
 

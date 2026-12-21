@@ -2224,6 +2224,29 @@ mata:
 
 
 // FUNCTIONS BELOW
+	// Batch log likelihood terms over observed pattern subsets. At most
+	// 64 indicator columns are live, even for a sparse bank of thousands.
+	void cp_log_terms(real matrix logL, real matrix mask, real matrix terms, real scalar buf,
+		real scalar n, real scalar width, real colvector ix, real rowvector lp){
+		if(!buf){
+			mask=J(n,width,0)
+			terms=J(width,cols(lp),0)
+		}
+		buf++
+		terms[buf,.]=lp
+		mask[ix,buf]=J(rows(ix),1,1)
+		if(buf==width){
+			if(rows(logL)) logL=logL+mask*terms
+			else logL=mask*terms
+			buf=0
+		}
+	}
+
+	// Log of a logistic probability, including the far negative tail.
+	real rowvector cp_logit_logp(real rowvector t){
+		return((t:-abs(t)):/2 :- ln1p(exp(-abs(t))))
+	}
+
 	pointer colvector errors_CP(_Q, _G, pointer matrix point_Uigc, pointer matrix point_Fg){
 
 		class ITEMS scalar Q
@@ -2266,198 +2289,227 @@ mata:
 			// Fixed items still contribute to the posterior.
 			itemselectrange_g=select((1::I),item_in_group[.,g])
 
-			Qg=cloneQ(selectQ(Q,itemselectrange_g))
+			// Use a private group for the centre-node likelihood. Items are read only.
+			Qg=selectQ(Q,itemselectrange_g)
 			Gg=cloneG(selectG(G,g))
-
+			grid=Gg.get_quad_GH(195)
+			x=*grid[1]
+			// A centre-node likelihood bounds the denominator from below.
+			// Each omitted node has posterior mass below exp(-55) for every
+			// pattern, even if its conditional response probability were one.
+			// Keep the full rule if the bound is unavailable.
+			weights=*grid[2]
+			mid=(cols(x)+1)/2
+			Gg.put(Gg.X_k,.,x[mid])
+			Gg.put(Gg.A_k,.,weights[mid])
+			centre=eE_step(Qg,Gg,point_Uigc[.,g])
+			if(!hasmissing(centre) & min(centre)>0){
+				use=selectindex(ln(weights):>=ln(min(centre))-55)
+				x=x[use]
+				weights=weights[use]
+			}
+			n=rows(Fg)
+			K=cols(x)
 			DIST_g=Gg.get(Gg.pars,.)
-			Cns_DIST_g=Gg.get(Gg.cns,.)
+			free_dist=selectindex(Gg.get(Gg.cns,.)':==0)
+			ng=rows(free_dist)
 
-			quad_GH_g	= Gg.get_quad_GH(195)
-			Gg.put(Gg.X_k,.,*quad_GH_g[1])
-			Gg.put(Gg.A_k,.,*quad_GH_g[2])
-
-			PXk_Uj = eE_step(Qg, Gg, point_Uigc[.,g])
-			PXk_Uj = PXk_Uj :/ rowsum(PXk_Uj)
-			theta =  rowsum(PXk_Uj :* Gg.get(Gg.X_k,.))
-
-			crossme_g = J(rows(theta),rows(free_g),0)
-			range_start = 1
-			if(Cns_DIST_g[1]==0){
-				crossme_g[.,range_start] = (theta:-DIST_g[1]):/DIST_g[2]^2
-				range_start++
+			// For a step model, log P(y|x) = log P(0|x) + a*y*x + const(y).
+			// Accumulate the common term just once for fully observed items.
+			offset=ln(weights)
+			total=J(n,1,0)
+			logL=J(0,0,.)
+			buf=0
+			mask=terms=J(0,0,.)
+			width=min((64,sum(Qg.get(Qg.n_cat,.))))
+			step=J(rows(free_g),1,1)
+			D=J(K,rows(free_g),0)
+			if(ng){
+				z=(x':-DIST_g[1]):/DIST_g[2]
+				D[.,1..ng]=(z,z:^2:-1)[.,free_dist']:/DIST_g[2]
 			}
-			if(Cns_DIST_g[2]==0){
-				crossme_g[.,range_start] = ( (theta:-DIST_g[1]):*(theta:-DIST_g[1]):-DIST_g[2]^2 ):/DIST_g[2]^3
-				range_start++
-			}
-
-			I_g=Qg.n
-			for(i=1;i<=I_g;i++){
-
-				if(Qg.get(Qg.n_cns,i)<Qg.get(Qg.n_par,i)){
-					cns_i=Qg.get(Qg.cns,i)
-					free_i=selectindex(cns_i':==0)
-
-					//2plm
-					if(Qg.get(Qg.m_curr,i)=="2plm"){
-
-						pars_i=Qg.get(Qg.pars,i)
-						model_i=("2plm","2")
-
-						a = pars_i[1]
-						b = pars_i[2]
-
-						X_b =(theta :-b)
-						Pij = f_Pitem_theta_01(pars_i,model_i,theta)
-
-						X1=J(rows(theta),1,0)
-						X2=J(rows(theta),1,0)
-						for(c=1;c<=2;c++){
-							ord_c			=		*(*point_Uigc[i,g])[c]
-							if(cns_i[1]==0){
-								X1[ord_c]		=		( ( (c-1) :- Pij[ord_c] ) :* X_b[ord_c] )
-							}
-							if(cns_i[2]==0){
-								X2[ord_c]		=		( ( (c-1) :- Pij[ord_c] ) :* (-a) )
-							}
-						}
-
-						Score_ij = X1,X2
+			// Store node scores only for free coordinates. Category-specific
+			// scores are needed for 3PLM and GRM only.
+			special=J(Qg.n,1,NULL)
+			pcm_only=1
+			first=ng+1
+			for(i=1;i<=Qg.n;i++){
+				m=Qg.get(Qg.m_curr,i)
+				p=Qg.get(Qg.pars,i)
+				a=p[1]
+				if(m!="pcm" | a!=1) pcm_only=0
+				C=Qg.get(Qg.n_cat,i)
+				r=selectindex(Qg.get(Qg.cns,i)':==0)
+				d=rows(r)
+				obs=*point_Uigc[i,g]
+				if(m=="grm" | m=="3plm"){
+					if(d){
+						step[first..first+d-1]=J(d,1,0)
+						special[i]=return_pointer(J(C,1,NULL))
 					}
-
-					//3plm
-					if(Qg.get(Qg.m_curr,i)=="3plm"){
-
-						pars_i=Qg.get(Qg.pars,i)
-						model_i=("3plm","2")
-
-						a = pars_i[1]
-						b = pars_i[2]
-						ccc = pars_i[3]
-
-						X_b =(theta :- b)
-						Pij = f_Pitem_theta_01(pars_i,model_i, theta)
-						V = (Pij:-ccc) :/ (Pij :* (1-ccc))
-
-						X1=J(rows(theta),1,0)
-						X2=J(rows(theta),1,0)
-						X3=J(rows(theta),1,0)
-						for(c=1;c<=2;c++){
-							ord_c			=		*(*point_Uigc[i,g])[c]
-							if(cns_i[1]==0){
-								X1[ord_c]		=		( ( (c-1) :- Pij[ord_c] ) :* X_b[ord_c]  :* V[ord_c] )
+					for(c=1;c<=C;c++){
+						ix=*obs[c]
+						if(!rows(ix)) continue
+						if(m=="3plm"){
+							t=x:-p[2]
+							L=invlogit(a:*t)
+							P=p[3]:+(1-p[3]):*L
+							if(c==1){
+								lp=ln(1-p[3]):+cp_logit_logp(-a:*t)
+								if(d) B=(-L \ a:*L \ J(1,K,-1/(1-p[3])))
 							}
-							if(cns_i[2]==0){
-								X2[ord_c]		=		( ( (c-1) :- Pij[ord_c] ) :* (-a) :* V[ord_c] )
+							else{
+								lp=ln(P)
+								if(d){
+									v=L:*(1:-P):/P
+									B=(v \ -a:*v \ (1:-L):/P)
+								}
 							}
-							if(cns_i[3]==0){
-								X3[ord_c]		=		( ( (c-1) :- Pij[ord_c] ) :* (1/(1-ccc))) :/ Pij[ord_c]
-							}
+							if(d) B[1,.]=B[1,.]:*t
 						}
-
-						Score_ij = X1,X2,X3
-					}
-
-					//grm
-					if(Qg.get(Qg.m_curr,i)=="grm"){
-
-						n_cat=Qg.get(Qg.n_cat,i)
-						pars_i=Qg.get(Qg.pars,i)
-						model_i=("grm",strofreal(Qg.get(Qg.n_cat,i)))
-
-						Pij_0c						=	f_Pitem_theta_0c(pars_i,model_i,theta)
-
-						Pij_0c_star					=	J(rows(theta),n_cat+1,.)
-						Pij_0c_star[.,1]			=	J(rows(theta),1,1)
-						Pij_0c_star[.,n_cat+1]		=	J(rows(theta),1,0)
-
-						grm_parameters = J(n_cat-1,1,pars_i[1]) , pars_i[2..n_cat]'
-						dummy_2plm_model=("2plm","2")
-						for(c=2;c<=n_cat;c++){
-							Pij_0c_star[.,c]		=	f_Pitem_theta_01(grm_parameters[c-1,.],dummy_2plm_model,theta)
-						}
-
-						P_starxQ_star				=	Pij_0c_star :* (1 :- Pij_0c_star)
-
-						X_b_star					=	J(rows(theta),n_cat+1,.)
-						X_b_star[.,1]					=	J(rows(theta),1,0)
-						X_b_star[.,n_cat+1]			=	J(rows(theta),1,0)
-						for(c=2;c<=n_cat;c++){
-							X_b_star[.,c]			=	theta :- grm_parameters[c-1,2]
-						}
-
-						X_b_starxP_starxQ_star		=	X_b_star :* P_starxQ_star
-
-						a							=	pars_i[1]
-
-						Score_ij	= J(rows(theta),n_cat,0)
-						for(c=1;c<=n_cat;c++){
-							ord_c								=	*(*point_Uigc[i,g])[c]
-							if(c<n_cat){
-								Score_ij[ord_c,1+c] 			=	(a) :* ( P_starxQ_star[ord_c,c+1] :* ( 1 :/Pij_0c[ord_c,c]) )
-							}
+						else{
+							// Factor the difference of adjacent cumulative logits
+							// to avoid division by a rounded zero in either tail.
+							lp=J(1,K,0)
+							if(d) B=J(C,K,0)
 							if(c>1){
-								Score_ij[ord_c,1+c-1] 			=	(-a) :* ( P_starxQ_star[ord_c,c] :* ( 1 :/Pij_0c[ord_c,c]) )
+								t=x:-p[c]
+								lp=lp:+cp_logit_logp(a:*t)
+								if(d) B[c,.]=-a:*invlogit(-a:*t)
 							}
-							Score_ij[ord_c,1]					=	( 1 :/ Pij_0c[ord_c,c] ) :* (X_b_starxP_starxQ_star[ord_c,c] :- X_b_starxP_starxQ_star[ord_c,c+1])
+							if(c<C){
+								t=x:-p[c+1]
+								lp=lp:+cp_logit_logp(-a:*t)
+								if(d) B[c+1,.]=a:*invlogit(a:*t)
+							}
+							if(c>1 & c<C){
+								gap=a*(p[c+1]-p[c])
+								lp=lp:+ln(-expm1(-gap))
+								if(d){
+									v=a*exp(-gap)/(-expm1(-gap))
+									B[c,.]=B[c,.]:-v
+									B[c+1,.]=B[c+1,.]:+v
+								}
+							}
+							if(d){
+								if(c>1) B[1,.]=-(x:-p[c]):*B[c,.]:/a
+								if(c<C) B[1,.]=B[1,.] :-(x:-p[c+1]):*B[c+1,.]:/a
+							}
+						}
+						cp_log_terms(logL,mask,terms,buf,n,width,ix,lp)
+						if(d) (*special[i])[c]=return_pointer(B[r,.]')
+					}
+				}
+				else{
+					if(C==2){
+						t=x:-p[2]
+						lp=cp_logit_logp(-a:*t)
+						if(d){
+							P=invlogit(a:*t)
+							B=(-t:*P \ a:*P)
 						}
 					}
-
-					//gpcm|pcm
-					if(Qg.get(Qg.m_curr,i)=="gpcm" | Qg.get(Qg.m_curr,i)=="pcm" ){
-
-						n_cat=Qg.get(Qg.n_cat,i)
-						pars_i=Qg.get(Qg.pars,i)
-						model_i=("gpcm",strofreal(Qg.get(Qg.n_cat,i)))
-
-						Pij_0c	=	f_Pitem_theta_0c(pars_i,model_i,theta)
-
-						a=pars_i[1]
-						b_1tomax=pars_i[2..n_cat]
-
-						Zc_1toc=J(rows(theta),n_cat-1,.)
-						for(c=1;c<=n_cat-1;c++){
-							Zc_1toc[.,c] = a :* ( c :* theta :- sum(b_1tomax[1..c]) )
-						}
-						Sum_Pc_ctomax=J(rows(theta),n_cat-1,0)
-						for(c=1;c<=n_cat-1;c++){
-							for(cc=c+1;cc<=n_cat;cc++){
-								Sum_Pc_ctomax[.,c]=Sum_Pc_ctomax[.,c] :+ Pij_0c[.,cc]
-							}
-						}
-						Sum_PcZc_1tomax=J(rows(theta),1,0)
-						for(c=1;c<=n_cat-1;c++){
-							Sum_PcZc_1tomax=Sum_PcZc_1tomax :+ ( Pij_0c[.,c+1] :* Zc_1toc[.,c])
-						}
-
-						Score_ij	= J(rows(theta),n_cat,0)
-						for(c=1;c<=n_cat-1;c++){
-							for(cat=1;cat<=c;cat++){
-								ord_cat				=	*(*point_Uigc[i,g])[cat]
-								Score_ij[ord_cat,c+1] =	Score_ij[ord_cat,c+1] :+ Sum_Pc_ctomax[ord_cat,c]
-							}
-							for(cat=c+1;cat<=n_cat;cat++){
-								ord_cat				=	*(*point_Uigc[i,g])[cat]
-								Score_ij[ord_cat,c+1] =	Score_ij[ord_cat,c+1] :- ( 1 :- Sum_Pc_ctomax[ord_cat,c] )
-							}
-							Score_ij[.,c+1]			= 	a :* Score_ij[.,c+1]
-						}
-						if(Qg.get(Qg.m_curr,i)=="gpcm"){
-							ord_1						=	*(*point_Uigc[i,g])[1]
-							Score_ij[ord_1,1]			= 	Score_ij[ord_1,1] :- Sum_PcZc_1tomax[ord_1]
-							for(cat=2;cat<=n_cat;cat++){
-								ord_cat					=	*(*point_Uigc[i,g])[cat]
-								Score_ij[ord_cat,1]		= 	Score_ij[ord_cat,1] :+ (Zc_1toc[ord_cat,cat-1] :- Sum_PcZc_1tomax[ord_cat])
-							}
-							Score_ij[.,1]				= 	(1/a) :* Score_ij[.,1]
+					else{
+						h=runningsum(p[2..C]')
+						T=(1::C-1)*x :- h
+						Z=a:*T
+						shift=colmax(J(1,K,0)\Z)
+						P=exp(Z:-shift)
+						den=exp(-shift):+colsum(P)
+						lp=-shift:-ln(den)
+						if(d){
+							P=P:/den
+							B=J(C,K,0)
+							B[1,.]=-colsum(P:*T)
+							B[C,.]=a:*P[C-1,.]
+							for(c=C-1;c>=2;c--) B[c,.]=B[c+1,.]:+a:*P[c-1,.]
 						}
 					}
+					if(d) D[.,first..first+d-1]=B[r,.]'
+					count=rows(*obs[1])
+					for(c=2;c<=C;c++){
+						ix=*obs[c]
+						count=count+rows(ix)
+						if(rows(ix)) total[ix]=total[ix]:+a*(c-1)
+					}
+					if(count==n) offset=offset:+lp
+					else{
+						ix=J(count,1,.)
+						k=0
+						for(c=1;c<=C;c++){
+							nc=rows(*obs[c])
+							if(nc) ix[k+1..k+nc]=*obs[c]
+							k=k+nc
+						}
+						cp_log_terms(logL,mask,terms,buf,n,width,ix,lp)
+					}
+				}
+				first=first+d
+			}
 
-					range_stop = range_start+rows(free_i)-1
-					crossme_g[.,range_start..range_stop] = Score_ij[.,free_i']
-					range_start = range_stop+1
+			// Complete PCM patterns sharing a total have the same posterior.
+			compress=(!buf & !rows(logL) & pcm_only & max(total)<n)
+			if(compress){
+				index=total:+1
+				total=0::max(total)
+			}
+			W=total*x :+ offset
+			if(buf) W=W+mask[.,1..buf]*terms[1..buf,.]
+			if(rows(logL)) W=W+logL
+			mask=J(0,0,.)
+			logL=J(0,0,.)
+			W=exp(W:-rowmax(W))
+			W=W:/rowsum(W)
+			// Average conditional scores before taking the outer product.
+			// D holds group scores and the response-zero part of the step
+			// scores. Their remaining terms are affine in x, so use E[x|y].
+			if(all(step)) crossme_g=W*D
+			else{
+				crossme_g=J(n,rows(free_g),0)
+				if(any(step)){
+					active=selectindex(step)
+					crossme_g[.,active']=W*D[.,active']
 				}
 			}
+			if(any(step) | compress) mu=W*x'
+			if(compress){
+				crossme_g=crossme_g[index,.]
+				mu=mu[index]
+			}
+			first=ng+1
+			for(i=1;i<=Qg.n;i++){
+				if(Qg.get(Qg.n_cns,i)==Qg.get(Qg.n_par,i)) continue
+				r=selectindex(Qg.get(Qg.cns,i)':==0)
+				last=first+rows(r)-1
+				obs=*point_Uigc[i,g]
+				p=Qg.get(Qg.pars,i)
+				count=0
+				for(c=1;c<=length(obs);c++){
+					ix=*obs[c]
+					if(!rows(ix)) continue
+					count=count+rows(ix)
+					if(special[i]!=NULL){
+						crossme_g[ix,first..last]=W[ix,.]*(*(*special[i])[c])
+					}
+					else if(c>1){
+						for(j=1;j<=rows(r);j++){
+							col=first+j-1
+							if(r[j]==1) crossme_g[ix,col]=crossme_g[ix,col]:+(c-1):*mu[ix]:-sum(p[2..c])
+							else if(r[j]<=c) crossme_g[ix,col]=crossme_g[ix,col]:-p[1]
+						}
+					}
+				}
+				if(count<n & special[i]==NULL){
+					miss=J(n,1,1)
+					for(c=1;c<=length(obs);c++){
+						if(rows(*obs[c])) miss[*obs[c]]=J(rows(*obs[c]),1,0)
+					}
+					crossme_g[selectindex(miss),first..last]=J(n-count,rows(r),0)
+				}
+				first=last+1
+			}
+			W=J(0,0,.)
+
 
 			// Fg is the frequency of each distinct response pattern.
 			long_obsdata_Score_crosspr[free_g,free_g'] = long_obsdata_Score_crosspr[free_g,free_g'] :+ cross(crossme_g,Fg,crossme_g)
