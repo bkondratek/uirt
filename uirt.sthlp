@@ -26,7 +26,7 @@
 {synopthdr :Options}
 {synoptline}
 {syntab:Models}{synoptset 25 }
-{synopt:{opt pcm(varlist)}} items to fit with the Partial Credit Model {p_end}
+{synopt:{opt pcm(varlist)}} items to fit with the Partial Credit Model{p_end}
 {synopt:{opt gpcm(varlist)}} items to fit with the Generalized Partial Credit Model{p_end}
 {synopt:{opt gue:ssing(varlist [,opts])}} items to attempt fitting with the 3-Parameter Logistic Model {synoptset 25 tabbed}{p_end}
 {synopt:{it:opts:}}{p_end}
@@ -168,6 +168,11 @@ Options {opt pcm()}, {opt gpcm()}, {opt guessing()} are used if one wishes to us
 {opt pcm(varlist)} is used to provide a list of items to fit with the Partial Credit Model.
 If PCM is used a common discrimination parameter is estimated for all PCM items.
 When pcm(*) is typed all items declared in main list of items are fitted with PCM.
+
+{pmore}
+If you specify exactly one PCM item, it has no other PCM item with which to share its discrimination.
+In a single-group fit with the default positive discrimination restriction, {cmd:uirt} fits that item as 2PLM if dichotomous or GPCM if polytomous.
+This conversion applies only without {opt group()}, {opt fix()}, {opt init()}, {opt priors()} or {opt anegative}.
 
 {phang}
 {opt gpcm(varlist)} is used to provide a list of items to fit with the Generalized Partial Credit Model.

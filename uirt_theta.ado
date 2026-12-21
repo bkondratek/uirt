@@ -14,7 +14,7 @@ syntax [namelist] [, eap nip(numlist integer max=1 >=2 <=195) pv(numlist integer
 	else{
 	
 		if("`0'"==""){
-			local postest="theta(eap)"	
+			local postest="theta(, eap)"
 		}
 		else{
 			local postest="theta(`0')"	

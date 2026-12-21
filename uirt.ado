@@ -1792,13 +1792,23 @@ mata:
 		G	= GROUPS()
 		class QUADRATURE scalar rules
 
+		// Decide once, before dropping items. Matrix stripes can supply or override models.
+		convert_pcm = (rows(pcmlist)==1 & group=="." & check_a & rows(priorslist)==0 &
+			fiximatrix=="" & catimatrix=="" & fixdmatrix=="" & initimatrix=="" & initdmatrix=="" & errors!="stored")
+
 		iflogist_del=1
 		while(iflogist_del==1){
 
 			G	= return_group_item_info(Q,catimatrix,touse,group,ref)
 			G.quadrature = &rules
 
-			cats_and_models(Q,guesslist,pcmlist,gpcmlist)
+			if(convert_pcm){
+				// The usual GPCM path assigns dichotomous items to 2PLM.
+				cats_and_models(Q,guesslist,J(0,1,""),(gpcmlist \ pcmlist))
+			}
+			else{
+				cats_and_models(Q,guesslist,pcmlist,gpcmlist)
+			}
 
 			if(rows(priorslist)){
 				add_priors(selectQ(Q,priorslist), a_normal_prior, b_normal_prior, c_beta_prior, check_a)
@@ -1851,6 +1861,13 @@ mata:
 				iflogist_del=0
 			}
 
+		}
+
+		if(convert_pcm){
+			pcm_model = select(Q.get(Q.m_asked,.),Q.get(Q.names,.):==pcmlist[1])
+			if(rows(pcm_model)){
+				display("Note: "+pcmlist[1]+" is the only PCM item. With no other PCM item to share its discrimination, it will be fitted as "+strupper(pcm_model[1])+".")
+			}
 		}
 
 		if(sum(Q.get(Q.warning_cats,.))){
