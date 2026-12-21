@@ -1,6 +1,6 @@
 *uirt.ado
-*ver 2.3.0
-*2026.12.16
+*ver 2.3.1
+*2026.12.20
 *everythingthatcounts@gmail.com
 
 capture prog drop uirt
@@ -129,6 +129,7 @@ syntax [varlist] [if] [in] [, GRoup(str asis)  pcm(varlist) gpcm(varlist) GUEssi
 					if(lower("`errors'")=="stored" & `fix_V_greenlight'){
 						local errors=lower("`errors'")
 						m: stored_V=st_matrix("e(V)")
+						tempname stored_cns
 					}
 					else{
 						di as err "{p 0 2}errors(stored) require fix(prev) or fix(form()){p_end}"
@@ -1137,6 +1138,14 @@ syntax varlist [, ATTempts(integer 5) LRcrit(numlist max=1 >0 <=1)]
 	sreturn local guess_lrcrit="`lrcrit'"
 end
 
+cap program drop __uirt_graph_name
+program define __uirt_graph_name
+	syntax [, NAME(string) *]
+	local 0 `name'
+	syntax [name(name=graph_name)] [, REPLACE]
+	c_local uirt_graph_name `graph_name'
+end
+
 cap program drop __icc_option
 program define __icc_option, sclass
 syntax varlist [, bins(numlist integer max=1 >=1) Format(str) CLeargraphs NOObs pv pvbin(numlist max=1 >=100 <=100000) Colors(str) tw(str asis) PREFix(str) SUFfix(str)]
@@ -1586,8 +1595,9 @@ mata:
 		}
 		else{
 			select=J(0,1,.)
+			if(rows(namevec)) all_names=get(names,.)
 			for(i=1;i<=rows(namevec);i++){
-				row=select((1::n),get(names,.):==namevec[i])
+				row=select((1::n),all_names:==namevec[i])
 				if(rows(row)==1){
 					select=select\row
 				}
@@ -1609,32 +1619,36 @@ mata:
 		if(where==.){
 			where=(1::rows(ITEMS_DATA))
 		}
+		if(rows(where)==1){
+			// A direct return of the dereferenced property can expose it to argument writes.
+			toreturn=*(*ITEMS_DATA[where[1]])[what]
+			return(toreturn)
+		}
+		// Properties with varying widths need right padding.
 		if( sum(what:==(pars,fix,init,cns,delta,a_prior,b_prior,c_prior,se,chi2W_res,SX2_res,SX2_exp_res,X2_iS_res,X2_full_res,X2_S_res,par_labs)) ){
-			if(what==par_labs){
-				empty=""
-			}
-			else{
-				empty=.
-			}
-			toreturn	=	*(*ITEMS_DATA[where[1]])[what]
-			max_col		=	cols(toreturn)
-			for(i=2;i<=rows(where);i++){
-				toreturn_row=*(*ITEMS_DATA[where[i]])[what]
-				row_delta	= cols(toreturn_row) - max_col
-				if(row_delta>0){
-					toreturn	=	toreturn,J(rows(toreturn),row_delta,empty)
-					max_col		=	cols(toreturn_row)
+			if(what==par_labs) empty=""
+			else empty=.
+			max_col=cols(*(*ITEMS_DATA[where[1]])[what])
+			toreturn=J(rows(where),max_col,empty)
+			for(i=1;i<=rows(where);i++){
+				value=*(*ITEMS_DATA[where[i]])[what]
+				width=cols(value)
+				if(width<max_col){
+					if(width) toreturn[|i,1\i,width|]=value
 				}
-				if(row_delta<0){
-					toreturn_row=toreturn_row,J(1,-row_delta,empty)
+				else{
+					if(width>max_col){
+						toreturn=toreturn,J(rows(where),width-max_col,empty)
+						max_col=width
+					}
+					toreturn[i,.]=value
 				}
-				toreturn	=	toreturn\toreturn_row
 			}
 		}
 		else{
-			toreturn=*(*ITEMS_DATA[where[1]])[what]
+			toreturn=J(rows(where),1,*(*ITEMS_DATA[where[1]])[what])
 			for(i=2;i<=rows(where);i++){
-				toreturn=toreturn\*(*ITEMS_DATA[where[i]])[what]
+				toreturn[i,.]=*(*ITEMS_DATA[where[i]])[what]
 			}
 		}
 		return(toreturn)
@@ -1644,44 +1658,57 @@ mata:
 		if(where==.){
 			where=(1::rows(ITEMS_DATA))
 		}
+		count_prop=0
+		if(what==pars) count_prop=n_par
+		else if(what==fix) count_prop=n_fix
+		else if(what==init) count_prop=n_init
+		else if(what==cns) count_prop=n_cns
+
+		use_model=(count_prop!=0 | what==delta | what==se)
+		variable_width=use_model
+		if(!use_model) variable_width=sum(what:==(a_prior,b_prior,c_prior,chi2W_res,SX2_res,SX2_exp_res,X2_iS_res,X2_full_res,X2_S_res,par_labs))
+		if(what==par_labs) empty=""
+		else empty=.
+		width=cols(contents)
 		for(i=1;i<=rows(where);i++){
-			if( sum(what:==(pars,fix,init,cns,delta,a_prior,b_prior,c_prior,se,chi2W_res,SX2_res,SX2_exp_res,X2_iS_res,X2_full_res,X2_S_res,par_labs)) ){
-				if(cols(contents[i,.])){
-					if(what==par_labs){
-						empty=""
+			if(variable_width){
+				if(width){
+					max_col=.
+					if(use_model){
+						model=(*ITEMS_DATA[where[i]])[n_par_model]
+						if(model!=NULL) max_col=*model
 					}
-					else{
-						empty=.
-					}
-					max_col=max(select(1::cols(contents),contents[i,.]':!=empty))
-					temp=(*ITEMS_DATA[where[i]])[n_par_model]
-					if(temp!=NULL){
-					    temp=*temp
-    					if( sum(what:==(a_prior,b_prior,c_prior,chi2W_res,SX2_res,SX2_exp_res,X2_iS_res,X2_full_res,X2_S_res,par_labs))==0 & temp!=. ){
-							max_col=min((temp,cols(contents[i,.])))
-						}
-					}
+					if(max_col==.) max_col=max(select(1::width,contents[i,.]':!=empty))
+					else max_col=min((max_col,width))
 					(*ITEMS_DATA[where[i]])[what]= return_pointer(contents[i,1..max_col])
 				}
 			}
 			else{
 				(*ITEMS_DATA[where[i]])[what]= return_pointer(contents[i,.])
 			}
-			if(what==fix){
-				(*ITEMS_DATA[where[i]])[n_fix]= return_pointer(nonmissing(contents[i,.]))
-			}
-			if(what==init){
-				(*ITEMS_DATA[where[i]])[n_init]= return_pointer(nonmissing(contents[i,.]))
-			}
-			if(what==pars){
-				(*ITEMS_DATA[where[i]])[n_par]= return_pointer(nonmissing(contents[i,.]))
-			}
-			if(what==cns){
-				(*ITEMS_DATA[where[i]])[n_cns]= return_pointer(sum(contents[i,.]))
+			// Counts use the full input row, even when storage is shorter.
+			if(count_prop){
+				if(count_prop==n_cns) (*ITEMS_DATA[where[i]])[count_prop]= return_pointer(sum(contents[i,.]))
+				else (*ITEMS_DATA[where[i]])[count_prop]= return_pointer(nonmissing(contents[i,.]))
 			}
 		}
 	}
 
+
+	// One set of standard rules per uirt() call. Return matrices by value so
+	// callers can transform them without writing through the cached pointers.
+	class QUADRATURE{
+		private:
+			pointer colvector GH, GL
+		public:
+			void new()
+			real matrix hermite(), legendre()
+	}
+
+	void QUADRATURE::new(){
+		GH = J(195,1,NULL)
+		GL = J(195,1,NULL)
+	}
 
 	class GROUPS{
 		public:
@@ -1691,6 +1718,8 @@ mata:
 			string scalar v_name
 			real colvector data
 			pointer vector GROUPS_DATA
+			pointer(class QUADRATURE scalar) scalar quadrature
+			pointer get_quad_GH(), get_quad_GL()
 			transmorphic matrix get()
 			void put()
 			void new()
@@ -1758,8 +1787,11 @@ mata:
 			where=(1::rows(GROUPS_DATA))
 		}
 		toreturn=*(*GROUPS_DATA[where[1]])[what]
+		if(rows(where)==1) return(toreturn)
+		if(rows(where)==2) return(toreturn\*(*GROUPS_DATA[where[2]])[what])
+		toreturn=J(rows(where),1,toreturn)
 		for(i=2;i<=rows(where);i++){
-			toreturn=toreturn\*(*GROUPS_DATA[where[i]])[what]
+			toreturn[i,.]=*(*GROUPS_DATA[where[i]])[what]
 		}
 		return(toreturn)
 	}
@@ -1791,11 +1823,13 @@ mata:
 
 		class GROUPS scalar G
 		G	= GROUPS()
+		class QUADRATURE scalar rules
 
 		iflogist_del=1
 		while(iflogist_del==1){
 
 			G	= return_group_item_info(Q,catimatrix,touse,group,ref)
+			G.quadrature = &rules
 
 			cats_and_models(Q,guesslist,pcmlist,gpcmlist)
 
@@ -1839,9 +1873,7 @@ mata:
 					}
 
 					kept_items_range	= select((1::Q.n), Q.get(Q.init_fail,.):==0 )
-					kept_items			= Q.get(Q.names,kept_items_range)
-
-					Q.populate(kept_items)
+					Q=selectQ(Q,kept_items_range)
 
 				}
 				else{
@@ -1889,10 +1921,14 @@ mata:
 
 			if(sum(Q.get(Q.init_fail,.))){
 				kept_items_range	= select((1::Q.n), Q.get(Q.init_fail,.):==0 )
-				kept_items			= Q.get(Q.names,kept_items_range)
-				Q.populate(kept_items)
+				Q=selectQ(Q,kept_items_range)
 			}
 
+
+		// Count free parameters before PCM rescaling fixes the reference SD.
+		// Postestimation reuses the fitted model with its parameters held fixed.
+		if(errors=="stored") df_m = st_numscalar("e(df_m)")
+		else df_m = 2*G.n - sum(G.get(G.cns,.)) + sum(Q.get(Q.n_par,.)) - sum(Q.get(Q.n_fix,.))
 
 // ERRORS
 		if(errors!="."){
@@ -1914,9 +1950,27 @@ mata:
 				Q.put(Q.se,.,uncreate_long_vector(Q, G, se,0))
 				G.put(G.se,.,uncreate_long_vector(Q, G, se,1))
 
-				Q.put(Q.cns,.,  ((Q.get(Q.se,.):==0) :* ((Q.get(Q.se,.):*0):+1)) )
-				G.put(G.cns,.,  (G.get(G.se,.):==0) )
-				eret_Cns=create_long_Cns_matrix(Q,G)
+				pcm_rows=J(0,1,.)
+				if(rows(diflist)) pcm_rows=selectindex(Q.get(Q.m_curr,.):=="pcm")
+				if(rows(pcm_rows)){
+					// After PCM rescaling even a fixed threshold can have a positive SE.
+					stata("matrix "+st_local("stored_cns")+" = get(Cns)")
+					eret_Cns=st_matrix(st_local("stored_cns"))
+					if(cols(eret_Cns)!=cols(V)+1) _error(3200)
+					// Omit the right-hand side of the stored constraint equations.
+					fixed=colsum(abs(eret_Cns[.,1..cols(V)]))':>0
+					item_cns=uncreate_long_vector(Q,G,fixed,0)
+
+					// Inline DIF holds every PCM slope fixed, including the first.
+					item_cns[pcm_rows,1]=J(rows(pcm_rows),1,1)
+					Q.put(Q.cns,.,item_cns)
+					G.put(G.cns,.,uncreate_long_vector(Q,G,fixed,1))
+				}
+				else{
+					Q.put(Q.cns,.,  ((Q.get(Q.se,.):==0) :* ((Q.get(Q.se,.):*0):+1)) )
+					G.put(G.cns,.,  (G.get(G.se,.):==0) )
+					eret_Cns=create_long_Cns_matrix(Q,G)
+				}
 
 				Q.put(Q.fix,.,  Q.get(Q.pars,.):/Q.get(Q.cns,.) )
 
@@ -2232,7 +2286,6 @@ mata:
 
 // SCALARS
 	stata("ereturn scalar ll="+strofreal(sum(logL),"%15.4f"))
-	df_m = G.n*2 +sum(Q.get(Q.n_par,.)) - sum(Q.get(Q.n_fix,.)) - sum(G.get(G.cns,.))
 	stata("ereturn scalar df_m="+strofreal(df_m) )
 	stata("ereturn scalar N_items="+strofreal(Q.n))
 	stata("ereturn scalar N_gr="+strofreal(G.n))
@@ -2286,13 +2339,13 @@ mata:
 			// Fixed items still contribute to the posterior.
 			itemselectrange_g=select((1::I),item_in_group[.,g])
 
-			Qg=cloneQ(selectQ(Q,Q.get(Q.names,itemselectrange_g)))
+			Qg=cloneQ(selectQ(Q,itemselectrange_g))
 			Gg=cloneG(selectG(G,g))
 
 			DIST_g=Gg.get(Gg.pars,.)
 			Cns_DIST_g=Gg.get(Gg.cns,.)
 
-			quad_GH_g	= get_quad_GH(195,DIST_g)
+			quad_GH_g	= Gg.get_quad_GH(195)
 			Gg.put(Gg.X_k,.,*quad_GH_g[1])
 			Gg.put(Gg.A_k,.,*quad_GH_g[2])
 
@@ -2508,6 +2561,52 @@ mata:
 	}
 
 
+	// CDM reuses weighted rows in one group or complete E-step results across groups.
+	struct cdm_cache {
+		real matrix weighted
+		pointer colvector baseline
+		real rowvector changed
+	}
+
+	// Select patterns answering this item and map every category list to those rows.
+	pointer colvector cdm_category_rows(pointer colvector points, real scalar item, real scalar n_patterns, real colvector affected){
+		mapping=J(n_patterns,1,0)
+		cats=*points[item]
+		for(c=1;c<=rows(cats);c++){
+			ix=*cats[c]
+			if(rows(ix)) mapping[ix]=J(rows(ix),1,1)
+		}
+		affected=selectindex(mapping)
+		if(rows(affected)==n_patterns) affected=J(0,1,.)
+		if(!rows(affected)) return(J(0,1,NULL))
+
+		// Copy slices so each retained index vector and pointer array is independent.
+		mapping[affected]=1::rows(affected)
+		out=J(rows(points),1,NULL)
+		for(i=1;i<=rows(points);i++){
+			cats=*points[i]
+			sub=J(rows(cats),1,NULL)
+			for(c=1;c<=rows(cats);c++){
+				ix=*cats[c]
+				if(rows(ix)) ix=mapping[ix]
+				kept=select(ix,ix:>0)
+				sub[c]=return_pointer(kept[.,.])
+			}
+			out[i]=return_pointer(sub[.,.])
+		}
+		return(out)
+	}
+
+	real matrix dm_nodes(class GROUPS scalar G, class GROUPS scalar Gpar){
+		X_k_upd_quad = G.get(G.X_k,.)
+		for(g=1;g<=G.n;g++){
+			if(g>1-sum(G.get(G.cns,1):==0)){
+				X_k_upd_quad[g,.] = (((G.get(G.X_k,g) :- G.get(G.pars,g)[1])/G.get(G.pars,g)[2]):*Gpar.get(Gpar.pars,g)[2]):+Gpar.get(Gpar.pars,g)[1]
+			}
+		}
+		return(X_k_upd_quad)
+	}
+
 	pointer colvector errors_DM(_Q, _G, string scalar errors, real scalar perturbation, real matrix long_EMhistory_matrix, pointer matrix point_Uigc, pointer matrix point_Fg, real scalar N_iter_NRF, real scalar crit_par){
 
 		class ITEMS scalar Q
@@ -2526,6 +2625,22 @@ mata:
 		N_free = rows(free_idx)
 		Fisher_free = J(N_free,N_free,0)
 
+		struct cdm_cache scalar cache
+		reuse_rows=0
+		reuse_groups=0
+		if(errors=="cdm" & N_free>0){
+			stable=all(Q.get(Q.n_par,.):==Q.get(Q.n_par_model,.)) & all(Q.get(Q.m_curr,.):==Q.get(Q.m_asked,.))
+			observed=Q.get(Q.g_tot,.)
+			if(stable & N_gr>1){
+				// Map each free parameter to the groups it affects, in Fisher block order.
+				reuse_groups=1
+				update_groups=J(N_free,N_gr,0)
+			}
+			else if(stable & N_gr==1){
+				reuse_rows=all(G.get(G.cns,1):!=0) & all(observed:>0) & any(observed:<G.get(G.n_total,1))
+			}
+		}
+
 		// Follow the long vector order: group means and SDs, then item parameters.
 		pos = 1
 		for(g=1;g<=N_gr;g++){
@@ -2536,15 +2651,25 @@ mata:
 			for(j=1;j<=2;j++){
 				if(cns_g[j]==0){
 					Fisher_free[pos,pos] = info_g[j]
+					if(reuse_groups) update_groups[pos,g]=1
 					pos++
 				}
 			}
 		}
 
 		class ITEMS scalar Qi
+		class GROUPS scalar Gsmall
+		current_item=0
+		affected=J(0,1,.)
 		if(pos<=N_free){
-			// Fixed items still contribute to the posterior in the E-step.
-			e_step_results = e_step(Q, G, point_Uigc, point_Fg)
+			if(reuse_rows){
+				item_of_par=J(N_free,1,.)
+				Gsmall=cloneG(G)
+				// Use the fitted weighted likelihoods for Fisher and subsequent perturbations.
+				cache.weighted=eE_step(Q,G,point_Uigc[.,1])
+				e_step_results = e_step(Q, G, point_Uigc, point_Fg, cache)
+			}
+			else e_step_results = e_step(Q, G, point_Uigc, point_Fg)
 			p_ik = *e_step_results[3]
 			p_ck = *e_step_results[4]
 			f_ik = *e_step_results[5]
@@ -2554,7 +2679,7 @@ mata:
 				n_cat = Q.get(Q.n_cat,i)
 				free_i = selectindex(Q.get(Q.cns,i)':==0)
 				if(rows(free_i)){
-					Qi = cloneQ(selectQ(Q,Q.get(Q.names,i)))
+					Qi = cloneQ(selectQ(Q,i))
 					if(n_cat>2){
 						pi_ck = p_ck[(row_p_ck::row_p_ck+n_cat-1),.]
 						Fisher_i = m_step(Qi, X_k, f_ik[i,.], p_ik[i,.], pi_ck, 1)
@@ -2563,6 +2688,8 @@ mata:
 						Fisher_i = m_step(Qi, X_k, f_ik[i,.], p_ik[i,.], p_ck, 1)
 					}
 					block = (pos::pos+rows(free_i)-1)
+					if(reuse_groups) update_groups[block,.]=J(rows(block),1,observed[i,.]:>0)
+					if(reuse_rows) item_of_par[block]=J(rows(block),1,i)
 					Fisher_free[block,block'] = Fisher_i[free_i,free_i']
 					pos = pos + rows(free_i)
 				}
@@ -2595,6 +2722,15 @@ mata:
 			// Reset parameters and quadrature for each perturbation on private copies.
 			Qpar=cloneQ(Q)
 			Gpar=cloneG(G)
+			if(reuse_groups) reuse_groups=any(update_groups:==0)
+			if(reuse_groups){
+				reset_X=dm_nodes(G,Gpar)
+				reset_A=G.get(G.A_k,.)
+				reset_pars=G.get(G.pars,.)
+				// Match the perturbed E-steps' grid reconstruction, even at the fitted point.
+				Gpar.put(Gpar.X_k,.,reset_X)
+				cache.baseline=e_step(Q,Gpar,point_Uigc,point_Fg)
+			}
 			for(rem_iter=1;rem_iter<=max_rem_iter;rem_iter++){
 				for(k=1;k<=N_free;k++){
 					current_progress = 100 * (N_free*(rem_iter-1) + k) / (max_rem_iter*N_free)
@@ -2606,15 +2742,37 @@ mata:
 					Qpar.put(Qpar.pars,.,uncreate_long_vector(Q, G, long_final_estimates_par,0))
 					Gpar.put(Gpar.pars,.,uncreate_long_vector(Q, G, long_final_estimates_par,1))
 
-					X_k_upd_quad = G.get(G.X_k,.)
-					for(g=1;g<=N_gr;g++){
-						if(g>1-sum(G.get(G.cns,1):==0)){
-							X_k_upd_quad[g,.] = (((G.get(G.X_k,g) :- G.get(G.pars,g)[1])/G.get(G.pars,g)[2]):*Gpar.get(Gpar.pars,g)[2]):+Gpar.get(Gpar.pars,g)[1]
-						}
-					}
+					X_k_upd_quad = dm_nodes(G,Gpar)
 					Gpar.put(Gpar.X_k,.,X_k_upd_quad)
 
-					em_step_results = em_step(Qpar, Gpar, point_Uigc,point_Fg, 0,N_iter_NRF,crit_par)
+					if(reuse_rows){
+						reuse_rows=(Gpar.get(Gpar.X_k,.)==G.get(G.X_k,.) & Gpar.get(Gpar.A_k,.)==G.get(G.A_k,.) & Gpar.get(Gpar.pars,.)==G.get(G.pars,.))
+						if(reuse_rows & item_of_par[k]!=current_item){
+							// Restore the previous item's fitted rows before saving the next subset.
+							if(rows(affected)) cache.weighted[affected,.]=saved
+							current_item=item_of_par[k]
+							small_points=cdm_category_rows(point_Uigc[.,1],current_item,rows(cache.weighted),affected)
+							if(rows(affected)){
+								saved=cache.weighted[affected,.]
+								Gsmall.put(Gsmall.n_uniq,1,rows(affected))
+							}
+						}
+					}
+					if(reuse_groups){
+						cache.changed=update_groups[k,.]
+						for(g=1;g<=N_gr;g++){
+							if(cache.changed[g]) continue
+							if(X_k_upd_quad[g,.]!=reset_X[g,.] | Gpar.get(Gpar.A_k,g)!=reset_A[g,.] |
+								Gpar.get(Gpar.pars,g)!=reset_pars[g,.]) cache.changed[g]=1
+						}
+					}
+					else if(reuse_rows & rows(affected)){
+						cache.weighted[affected,.]=eE_step(Qpar,Gsmall,small_points)
+					}
+					if(reuse_groups | (reuse_rows & rows(affected))){
+						em_step_results = em_step(Qpar, Gpar, point_Uigc,point_Fg, 0,N_iter_NRF,crit_par,cache)
+					}
+					else em_step_results = em_step(Qpar, Gpar, point_Uigc,point_Fg, 0,N_iter_NRF,crit_par)
 					long_final_estimates_par_plus1 = create_long_vector(Qpar,Gpar,"pars")
 					DM_free[k,.] = DM_free[k,.] :+ (long_final_estimates_par_plus1[free_idx]':*multiplyby_rem_vector[rem_iter])
 				}
@@ -2782,7 +2940,7 @@ mata:
 
 				itemselectrange_g=select((1::I),Q.get(Q.g_tot,.)[.,g]:>0)
 
-				Qg=cloneQ(selectQ(Q,Q.get(Q.names,itemselectrange_g)))
+				Qg=cloneQ(selectQ(Q,itemselectrange_g))
 				I_g=Qg.n
 
 				no_dif_range_g		= select((1::I_g),Qg.get(Qg.names,.):!=diflist[i])
@@ -2796,7 +2954,7 @@ mata:
 			dif_range				= select((1::I),Q.get(Q.names,.):==diflist[i])
 			dif_reindex				= no_dif_range\dif_range\dif_range
 
-			Qdif=cloneQ(selectQ(Q, Q.get(Q.names,dif_reindex) ))
+			Qdif=cloneQ(selectQ(Q,dif_reindex))
 			Qdif.put(Qdif.names, I+1, Q.get(Q.names,dif_range)+"_GF" )
 			Qdif.put(Qdif.g_tot,I,(Qdif.get(Qdif.g_tot,I)[1],0))
 			Qdif.put(Qdif.g_tot,I+1,(0,Qdif.get(Qdif.g_tot,I+1)[2]))
@@ -2890,12 +3048,14 @@ mata:
 				display("")
 			}
 			stata("display %10s "+char(34)+"LR"+char(34)+" _col(10)  %10s "+char(34)+"p-value"+char(34)+" _col(20)  %10s "+char(34)+"P-DIF|GR"+char(34)+" _col(30)  %10s "+char(34)+"P-DIF|GF"+char(34))
-			stata("display %10.4f "+strofreal(LR)+" _col(10) %10.4f "+strofreal(pvalue)+" _col(20) %10.4f "+strofreal(mean2GR-mean1GR)+" _col(30) %10.4f "+strofreal(mean1GF-mean2GF))
+			pdif_GR = mean1GR-mean2GR
+			pdif_GF = mean2GF-mean1GF
+			stata("display %10.4f "+strofreal(LR)+" _col(10) %10.4f "+strofreal(pvalue)+" _col(20) %10.4f "+strofreal(pdif_GR)+" _col(30) %10.4f "+strofreal(pdif_GF))
 
 
-			dif_results[i,.]=(LR,pvalue,mean2GR-mean1GR, mean1GF-mean2GF, mean1GR,mean2GR,mean1GF,mean2GF)
+			dif_results[i,.]=(LR,pvalue,pdif_GR,pdif_GF, mean1GR,mean2GR,mean1GF,mean2GF)
 
-			Qdif=cloneQ( selectQ( Qdif, Qdif.get(Qdif.names,(I::I+1)) ) )
+			Qdif=cloneQ(selectQ(Qdif,(I::I+1)))
 
 			icc_graph(Qdif, cloneG(Gdif), J(0,0,.),(1\1),dif_format, dif_tw, dif_colours,("","")', point_Uigc,point_Fg, eap_names, 1, dif_cleargraphs)
 
@@ -3169,10 +3329,10 @@ mata:
 					}
 					expsum_all_function=expsum_all_function+")"
 					expsum_all_function=subinstr(expsum_all_function,"+)",")")
-					stata_command=stata_command+"(function 1/"+expsum_all_function+", range(-4 4) clcolor(red)) || "
+					stata_command=stata_command+"(function 1/"+expsum_all_function+", range(-4 4) clcolor("+colours_vector[1]+")) || "
 					for(c=2;c<=n_cat;c++){
 						expsum_cat_function="exp("+strofreal(pars[1])+"*("+strofreal(c-1)+"*x-("+strofreal(sum(pars[2..c]))+")))"
-						stata_command=stata_command+"(function "+expsum_cat_function+"/"+expsum_all_function+", range(-4 4) clcolor("+colours_vector[c+1]+")) || "
+						stata_command=stata_command+"(function "+expsum_cat_function+"/"+expsum_all_function+", range(-4 4) clcolor("+colours_vector[c]+")) || "
 					}
 				}
 
@@ -3391,23 +3551,12 @@ mata:
 					title_cat="cat"
 				}
 				for(g=1;g<=N_gr;g++){
-					stata_command=stata_command+icc_graph_function(selectQ(Qx,Qx.get(Qx.names,g)), colours_vector[.,g],0)
+					stata_command=stata_command+icc_graph_function(selectQ(Qx,g), colours_vector[.,g],0)
 					stata_command=stata_command+ " (function normalden(x,"+strofreal(Gx.get(Gx.pars,g)[1])+","+strofreal(Gx.get(Gx.pars,g)[2])+"), range(-4 4) lcolor("+colours_vector[1,g]+"*0.5) lpattern(dash)) "
 				}
 				stata_command=stata_command+",  legend(cols(2) order(1 "+char(34)+"P(item="+title_cat+"|{&theta};GR)"+char(34)+" "+strofreal(2+shift_legend[1])+" "+char(34)+"{&psi}({&theta};GR)"+char(34)+" "+strofreal(3+shift_legend[1])+" "+char(34)+"P(item="+title_cat+"|{&theta};GF)"+char(34)+" "+strofreal(4+sum(shift_legend))+" "+char(34)+"{&psi}({&theta};GF)"+char(34)+" )) xtitle("+char(34)+thetan+char(34)+") xscale(range(-4 4)) ytitle("+char(34)+"P("+itemname+"="+title_cat+")"+char(34)+") yscale(range(0 1)) ylabel(0(0.2)1) graphregion(color(white)) bgcolor(white) "+icc_twoway
 
-				if( cleargraphs | strpos(icc_twoway,"name"+char(40)) ){
-					gr_name=""
-				}
-				else{
-					gr_name=" name("+filename+")"
-					stata("cap graph drop "+filename)
-				}
-				stata_command=stata_command+gr_name
-
-				stata(stata_command)
-
-				graph_save(icc_format, filename)
+				draw_and_save_graph(stata_command, filename, icc_format, icc_twoway, cleargraphs)
 
 			}
 
@@ -3463,27 +3612,15 @@ mata:
 								}
 							}
 
-							icc_graph_emppoints_res		= icc_graph_emppoints( selectQ(Qx,Qx.get(Qx.names,i)) , Pj_centile, point_Uixx, point_Fg, colours_vector, 0)
+							icc_graph_emppoints_res		= icc_graph_emppoints( selectQ(Qx,i) , Pj_centile, point_Uixx, point_Fg, colours_vector, 0)
 							stata_command				= stata_command+(*icc_graph_emppoints_res[1])
 						}
 
-						stata_command = stata_command+icc_graph_function(selectQ(Qx,Qx.get(Qx.names,i)), colours_vector,0)
+						stata_command = stata_command+icc_graph_function(selectQ(Qx,i), colours_vector,0)
 
 						stata_command=stata_command+", legend(off) xtitle("+char(34)+thetan+char(34)+") xscale(range(-4 4)) ytitle("+char(34)+"P("+itemname+"="+title_cat+")"+char(34)+") yscale(range(0 1)) ylabel(0(0.2)1) graphregion(color(white)) bgcolor(white) graphregion(margin(r="+marginsize+"))"+ catcaption	+icc_twoway
 
-						if( cleargraphs | strpos(icc_twoway,"name"+char(40)) ){
-							gr_name=""
-						}
-						else{
-							gr_name=" name("+filename+")"
-							stata("cap graph drop "+filename)
-						}
-						stata_command=stata_command+gr_name
-
-
-						stata(stata_command)
-
-						graph_save(icc_format, filename)
+						draw_and_save_graph(stata_command, filename, icc_format, icc_twoway, cleargraphs)
 
 						if(icc_obs==1){
 							stata( "qui drop "+(*icc_graph_emppoints_res[2]) )
@@ -3550,7 +3687,7 @@ mata:
 								}
 							}
 
-							icc_graph_emppoints_res		= icc_graph_emppoints( selectQ(Qx,Qx.get(Qx.names,i)) , Pj_centile, point_Uixx, point_Fg, esf_colour,1)
+							icc_graph_emppoints_res		= icc_graph_emppoints( selectQ(Qx,i) , Pj_centile, point_Uixx, point_Fg, esf_colour,1)
 							stata_command				= stata_command+(*icc_graph_emppoints_res[1])
 
 							if(icc_mode>=3){
@@ -3558,7 +3695,7 @@ mata:
 							}
 						}
 
-						esf_curve = icc_graph_function(selectQ(Qx,Qx.get(Qx.names,i)), "" ,1)
+						esf_curve = icc_graph_function(selectQ(Qx,i), "" ,1)
 
 						if(icc_mode>=3){
 							tau_function = tau_function + " + " + esf_curve
@@ -3569,19 +3706,7 @@ mata:
 
 							stata_command=stata_command+", legend(off) xtitle("+char(34)+thetan+char(34)+") xscale(range(-4 4)) ytitle("+char(34)+"E("+itemname+"|{&theta})"+char(34)+") yscale(range(" + y_range + ")) ylabel(" + y_labs + ") graphregion(color(white)) bgcolor(white)" + icc_twoway
 
-							if( cleargraphs | strpos(icc_twoway,"name"+char(40)) ){
-								gr_name=""
-							}
-							else{
-								gr_name=" name("+filename+")"
-								stata("cap graph drop "+filename)
-							}
-							stata_command=stata_command+gr_name
-
-
-							stata(stata_command)
-
-							graph_save(icc_format, filename)
+							draw_and_save_graph(stata_command, filename, icc_format, icc_twoway, cleargraphs)
 						}
 
 						if(icc_obs==1){
@@ -3643,19 +3768,7 @@ mata:
 
 				stata_command=stata_command+", legend(off) xtitle("+char(34)+thetan+char(34)+") xscale(range(-4 4)) ytitle("+char(34)+"E(X|{&theta})"+char(34)+") yscale(range(" + y_range + ")) ylabel(" + y_labs + ") graphregion(color(white)) bgcolor(white)" + icc_twoway
 
-				if( cleargraphs | strpos(icc_twoway,"name"+char(40)) ){
-					gr_name=""
-				}
-				else{
-					gr_name=" name("+filename+")"
-					stata("cap graph drop "+filename)
-				}
-				stata_command=stata_command+gr_name
-
-
-				stata(stata_command)
-
-				graph_save(icc_format, filename)
+				draw_and_save_graph(stata_command, filename, icc_format, icc_twoway, cleargraphs)
 
 				if(icc_obs==1){
 					stata( "qui drop "+tempvarlist )
@@ -3916,7 +4029,7 @@ mata:
 						}
 					}
 
-					ll_theta_se = return_ll_theta_se(selectQ(Q,Q.get(Q.names,ok_indexes)), G ,1 ,195, point_Uigc_ok, point_Fg)
+					ll_theta_se = return_ll_theta_se(selectQ(Q,ok_indexes), G ,1 ,195, point_Uigc_ok, point_Fg)
 
 					X_var=st_tempname()
 					index_temp=st_addvar("double",X_var)
@@ -3955,8 +4068,7 @@ mata:
 						}
 
 						kept_items_range	= select((1::Q.n), Q.get(Q.init_fail,.):==0 )
-						kept_items			= Q.get(Q.names,kept_items_range)
-						Q.populate(kept_items)
+						Q=selectQ(Q,kept_items_range)
 
 						I=Q.n
 						guesslist = select(Q.get(Q.names,.),(Q.get(Q.m_curr,.):=="2plm"):*(Q.get(Q.m_asked,.):=="3plm"))
@@ -4088,14 +4200,29 @@ mata:
 	}
 
 
-	pointer colvector em_step(_Q, _G , pointer matrix point_Uigc, pointer matrix point_Fg , real scalar upd_quad_betw_em, real scalar N_iter_NRF, real scalar crit_par){
+	// Only items with more than two categories occupy rows in p_ck.
+	real colvector p_ck_ends(real colvector n_cat){
+		return(runningsum(n_cat :* (n_cat:>2)))
+	}
+
+	// An empty selection keeps the full scoring path.
+	real colvector repeat_items(class ITEMS scalar Q){
+		n_fix=Q.get(Q.n_fix,.)
+		if(!any(n_fix)) return(J(0,1,.))
+		n_par=Q.get(Q.n_par,.)
+		if(all(n_par:>n_fix)) return(J(0,1,.))
+		if(any(n_par:!=Q.get(Q.n_par_model,.)) | any(n_fix:>n_par)) return(J(0,1,.))
+		return(selectindex(n_par:>n_fix))
+	}
+
+	pointer colvector em_step(_Q, _G , pointer matrix point_Uigc, pointer matrix point_Fg , real scalar upd_quad_betw_em, real scalar N_iter_NRF, real scalar crit_par, | struct cdm_cache cache){
 
 		class ITEMS scalar Q
 		Q=_Q
 		class GROUPS scalar G
 		G=_G
 
-		e_step_results	= e_step(Q, G,point_Uigc,point_Fg)
+		e_step_results = e_step(Q, G,point_Uigc,point_Fg,cache)
 		logL			= *e_step_results[1]
 		A_k_estimated	= *e_step_results[2]
 		p_ik			= *e_step_results[3]
@@ -4136,8 +4263,24 @@ mata:
 
 		pars_0=Q.get(Q.pars,.)
 		Q.put(Q.pars,., ( Q.get(Q.pars,.) :+ m_step(Q,X_k, f_ik, p_ik, p_ck,0) ) )
+		class ITEMS scalar Qfree
 		for(iter_NRF=2;iter_NRF<=N_iter_NRF;iter_NRF++){
-			if((max(abs(Q.get(Q.delta,.)))>crit_par/10)){
+			if(max(abs(Q.get(Q.delta,.)))<=crit_par/10) continue
+			// The first pass reset all deltas. Keep offsets into the original p_ck.
+			if(iter_NRF==2){
+				free_items=repeat_items(Q)
+				if(rows(free_items)){
+					Qfree=selectQ(Q,free_items)
+					f_free=f_ik[free_items,.]
+					p_free=p_ik[free_items,.]
+					end_free=J(0,1,.)
+					if(rows(p_ck)) end_free=p_ck_ends(Q.get(Q.n_cat,.))[free_items]
+				}
+			}
+			if(rows(free_items)){
+				Qfree.put(Qfree.pars,., ( Qfree.get(Qfree.pars,.) :+ m_step(Qfree,X_k, f_free, p_free, p_ck,0,end_free) ) )
+			}
+			else{
 				Q.put(Q.pars,., ( Q.get(Q.pars,.) :+ m_step(Q,X_k, f_ik, p_ik, p_ck,0) ) )
 			}
 		}
@@ -4167,7 +4310,7 @@ mata:
 	}
 
 
-	pointer colvector e_step(_Q, _G, pointer matrix point_Uigc, pointer matrix point_Fg){
+	pointer colvector e_step(_Q, _G, pointer matrix point_Uigc, pointer matrix point_Fg, | struct cdm_cache cache){
 
 		class ITEMS scalar Q
 		Q=_Q
@@ -4175,40 +4318,55 @@ mata:
 		G=_G
 
 		I=Q.n
-		I_c = sum(select(Q.get(Q.n_cat,.),Q.get(Q.n_cat,.):>2))
+		categories=Q.get(Q.n_cat,.)
+		end_ck=p_ck_ends(categories)
+		I_c=end_ck[I]
 		K=cols(G.get(G.A_k,.))
 		N_gr=G.n
 
-		A_k_estimated = J(K,N_gr,.)
-		f_ik = J(I,0,.)
-		p_ik = J(I,0,.)
-		p_ck = J(I_c,0,.)
-		logL = J(N_gr,1,0)
+		// Copy the baseline before overwriting the columns for affected groups.
+		if(rows(cache) & N_gr>1){
+			groups=selectindex(cache.changed')
+			logL=(*cache.baseline[1])[.,.]
+			A_k_estimated=(*cache.baseline[2])[.,.]
+			p_ik=(*cache.baseline[3])[.,.]
+			p_ck=(*cache.baseline[4])[.,.]
+			f_ik=(*cache.baseline[5])[.,.]
+		}
+		else{
+			groups=1::N_gr
+			logL=J(N_gr,1,0)
+			A_k_estimated=J(K,N_gr,.)
+			p_ik=J(I,K*N_gr,0)
+			p_ck=J(I_c,K*N_gr,.)
+			f_ik=J(I,K*N_gr,0)
+		}
 
 		class ITEMS scalar Qg
 		class GROUPS scalar Gg
-
-		for(g=1;g<=N_gr;g++){
-
+		observed=Q.get(Q.g_tot,.)
+		for(j=1;j<=rows(groups);j++){
+			g=groups[j]
 			Fg = *point_Fg[g]
 
-			itemselectrange_g=select((1::I),Q.get(Q.g_tot,.)[.,g]:>0)
+			itemselectrange_g=selectindex(observed[.,g]:>0)
 
-			Qg=selectQ(Q,Q.get(Q.names,itemselectrange_g))
+			Qg=selectQ(Q,itemselectrange_g)
 			Gg=selectG(G,g)
 
 			I_g = Qg.n
-			I_c_g =	sum(select(Qg.get(Qg.n_cat,.),Qg.get(Qg.n_cat,.):>2))
 
-			PXk_Uj = eE_step(Qg, Gg, point_Uigc[.,g])
+			// CDM can supply all weighted rows for a single group before normalisation.
+			if(rows(cache) & N_gr==1) PXk_Uj = cache.weighted
+			else PXk_Uj = eE_step(Qg, Gg, point_Uigc[.,g])
 			logL[g] = sum( Fg :* ln(rowsum(PXk_Uj)) )
 			PXk_Uj = PXk_Uj :/ rowsum(PXk_Uj)
 
 			f_ik_g = J(I_g,K,0)
 			p_ik_g = J(I_g,K,0)
-			p_ck_g = J(I_c_g,K,0)
+			p_ck_g = J(I_c,K,.)
 			for(i=1;i<=I_g;i++){
-				n_cat = Qg.get(Qg.n_cat,i)
+				n_cat = categories[itemselectrange_g[i]]
 				cat_freqs = J(n_cat,K,.)
 				for(c=1;c<=n_cat;c++){
 					ord_ic = *(*point_Uigc[i,g])[c]
@@ -4221,7 +4379,7 @@ mata:
 					p_ik_g[i,.] = cat_freqs[2,.] :/ f_ik_g[i,.]
 				}
 				else{
-					row_p_ck_g = sum(select(Qg.get(Qg.n_cat,(1::i)),Qg.get(Qg.n_cat,(1::i)):>2))-n_cat+1
+					row_p_ck_g = end_ck[itemselectrange_g[i]]-n_cat+1
 					for(c=1;c<=n_cat;c++){
 						p_ck_g[row_p_ck_g,.] = cat_freqs[c,.]:/ f_ik_g[i,.]
 						row_p_ck_g++
@@ -4229,28 +4387,10 @@ mata:
 				}
 			}
 
-			temp=J(I,K,0)
-			temp[itemselectrange_g,.]=f_ik_g
-			f_ik=f_ik,temp
-			temp = J(I,K,0)
-			temp[itemselectrange_g,.]=p_ik_g
-			p_ik=p_ik,temp
-			temp = J(I_c,K,.)
-			if(I_c_g){
-				okrange=J(0,1,.)
-				range_start=1
-				for(i=1;i<=I;i++){
-					if(Q.get(Q.n_cat,i)>2){
-						range_stop=range_start+Q.get(Q.n_cat,i)-1
-						if(Q.get(Q.g_tot,i)[g]){
-							okrange=okrange\(range_start::range_stop)
-						}
-						range_start=range_stop+1
-					}
-				}
-			temp[okrange,.]=p_ck_g
-			}
-			p_ck=p_ck,temp
+			cols_g=((g-1)*K+1)::(g*K)
+			f_ik[itemselectrange_g,cols_g]=f_ik_g
+			p_ik[itemselectrange_g,cols_g]=p_ik_g
+			if(I_c) p_ck[.,cols_g]=p_ck_g
 
 			if(g>1-sum(G.get(G.cns,1):==0)){
 				A_k_estimated[.,g] =(colsum(Fg :* PXk_Uj)/G.get(G.n_total,g))'
@@ -4305,7 +4445,7 @@ mata:
 
 			itemselectrange_g=select((1::I),Qx.get(Qx.g_tot,.)[.,g]:>0)
 
-			Qg=selectQ(Qx,Qx.get(Qx.names,itemselectrange_g))
+			Qg=selectQ(Qx,itemselectrange_g)
 			Gg=selectG(Gx,g)
 
 			PXk_Uj = eE_step(Qg, Gg, point_Uigc[.,g])
@@ -4317,8 +4457,7 @@ mata:
 				theta_rangestop=theta_rangestart+Gg.get(Gg.n_uniq,.)-1
 
 				if(theta_nip!=K){
-					DIST_g=Gg.get(Gg.pars,.)
-					quad_GH_g	= get_quad_GH(theta_nip,DIST_g)
+					quad_GH_g	= Gg.get_quad_GH(theta_nip)
 					Gg.put(Gg.X_k,.,*quad_GH_g[1])
 					Gg.put(Gg.A_k,.,*quad_GH_g[2])
 
@@ -4398,7 +4537,8 @@ mata:
 			model	= (Qg.get(Qg.m_curr,i),strofreal(n_cat))
 			pars_i	= Qg.get(Qg.pars,i)
 			if(n_cat==2  & model[1]!="pcm"){
-				PiXk_0c=(1 :- f_PiXk_01(pars_i,model,X_k)) \ f_PiXk_01(pars_i,model,X_k)
+				PiXk_1=f_PiXk_01(pars_i,model,X_k)
+				PiXk_0c=(1 :- PiXk_1) \ PiXk_1
 			}
 			else{
 				PiXk_0c=f_PiXk_0c(pars_i,model,X_k)
@@ -4418,16 +4558,19 @@ mata:
 	}
 
 
-	real matrix m_step(_Q, real matrix X_k,real matrix f_ik,real matrix p_ik,real matrix p_ck,real scalar delta_fisher_score){
+	real matrix m_step(_Q, real matrix X_k,real matrix f_ik,real matrix p_ik,real matrix p_ck,real scalar delta_fisher, | real colvector end_ck){
 
 		class ITEMS scalar Q
+		if(delta_fisher!=0 & delta_fisher!=1) _error("m_step() requires 0 for deltas or 1 for Fisher information")
 		Q=_Q
 
 		I=Q.n
 		K=rows(X_k)
 		N_gr=cols(X_k)
 
-		model		= (Q.get(Q.m_curr,.),strofreal(Q.get(Q.n_cat,.)))
+		categories=Q.get(Q.n_cat,.)
+		if(args()==6 & rows(p_ck)) end_ck=p_ck_ends(categories)
+		model		= (Q.get(Q.m_curr,.),strofreal(categories))
 		parameters	= Q.get(Q.pars,.)
 
 
@@ -4439,7 +4582,7 @@ mata:
 
 		for(i=1;i<=I;i++){
 
-			n_cat	= Q.get(Q.n_cat,i)
+			n_cat	= categories[i]
 			pars_i	= Q.get(Q.pars,i)
 
 			if(Q.get(Q.n_par,i)>Q.get(Q.n_fix,i)){
@@ -4493,18 +4636,14 @@ mata:
 					if(Q.get(Q.n_fix,i)){
 						free	= 1:-Q.get(Q.cns,i)
 						Fisher	= Fisher	:*cross(free,free)
-						Score_gk= Score_gk	:*free'
 						Score	= Score		:*free'
 					}
 
-					if(delta_fisher_score==0){
+					if(delta_fisher==0){
 						Q.put(Q.delta, i, (invsym(Fisher)*Score)')
 					}
-					if(delta_fisher_score==1){
+					if(delta_fisher==1){
 						return(Fisher)
-					}
-					if(delta_fisher_score==2){
-						return(Score_gk)
 					}
 
 				}
@@ -4577,18 +4716,14 @@ mata:
 					if(Q.get(Q.n_fix,i)){
 						free	= 1:-Q.get(Q.cns,i)
 						Fisher	= Fisher	:*cross(free,free)
-						Score_gk= Score_gk	:*free'
 						Score	= Score		:*free'
 					}
 
-					if(delta_fisher_score==0){
+					if(delta_fisher==0){
 						Q.put(Q.delta, i, (invsym(Fisher)*Score)')
 					}
-					if(delta_fisher_score==1){
+					if(delta_fisher==1){
 						return(Fisher)
-					}
-					if(delta_fisher_score==2){
-						return(Score_gk)
 					}
 
 				}
@@ -4605,7 +4740,7 @@ mata:
 
 		// 	pi_ck[1,.] -->cat=0
 		// 	pi_ck[n_cat,.] -->cat=n_cat-1
-					row_p_ck = sum(select(Q.get(Q.n_cat,(1::i)),Q.get(Q.n_cat,(1::i)):>2))-n_cat+1
+					row_p_ck = end_ck[i]-n_cat+1
 					pi_ck=p_ck[(row_p_ck::row_p_ck+n_cat-1),.]
 
 		// 	PiXk_0c_star[1,.] -->cat>-1, i.e. dummy constant=1 function
@@ -4640,7 +4775,6 @@ mata:
 					a=pars_i[1]
 
 					Score_gk	= J(n_cat,N_gr*K,.)
-					Score		= J(n_cat,1,.)
 					Fisher 		= J(n_cat,n_cat,0)
 
 		// summation over categories cat\in{0...n_cat-2}
@@ -4671,24 +4805,19 @@ mata:
 		// reordering parameters
 					Fishertemp=Fisher[.,n_cat],Fisher[.,1..n_cat-1]
 					Fisher=Fishertemp[n_cat,.]\Fishertemp[1::n_cat-1,.]
-					Score_gk=Score_gk[n_cat,.]\Score_gk[1::n_cat-1,.]
 					Score=Score[n_cat]\Score[1::n_cat-1]
 
 					if(Q.get(Q.n_fix,i)){
 						free	= 1:-Q.get(Q.cns,i)
 						Fisher	= Fisher	:*cross(free,free)
-						Score_gk= Score_gk	:*free'
 						Score	= Score		:*free'
 					}
 
-					if(delta_fisher_score==0){
+					if(delta_fisher==0){
 						Q.put(Q.delta, i, (invsym(Fisher)*Score)')
 					}
-					if(delta_fisher_score==1){
+					if(delta_fisher==1){
 						return(Fisher)
-					}
-					if(delta_fisher_score==2){
-						return(Score_gk)
 					}
 
 
@@ -4704,7 +4833,7 @@ mata:
 					}
 
 					if(n_cat>2){
-						row_p_ck = sum(select(Q.get(Q.n_cat,(1::i)),Q.get(Q.n_cat,(1::i)):>2))-n_cat+1
+						row_p_ck = end_ck[i]-n_cat+1
 						pi_ck=p_ck[(row_p_ck::row_p_ck+n_cat-1),.]
 					}
 					else{
@@ -4800,45 +4929,34 @@ mata:
 					// reordering parameters
 					Fishertemp=Fisher[.,n_cat],Fisher[.,1..n_cat-1]
 					Fisher=Fishertemp[n_cat,.]\Fishertemp[1::n_cat-1,.]
-					Score_gk=Score_gk[n_cat,.]\Score_gk[1::n_cat-1,.]
 					Score=Score[n_cat]\Score[1::n_cat-1]
 
 					if(Q.get(Q.n_fix,i)){
 						free	= 1:-Q.get(Q.cns,i)
 						Fisher	= Fisher	:*cross(free,free)
-						Score_gk= Score_gk	:*free'
 						Score	= Score		:*free'
 					}
 
-					if(delta_fisher_score==0){
+					if(delta_fisher==0){
 						Q.put(Q.delta, i, (invsym(Fisher)*Score)')
 					}
-					if(delta_fisher_score==1){
+					if(delta_fisher==1){
 						return(Fisher)
-					}
-					if(delta_fisher_score==2){
-						return(Score_gk)
 					}
 
 				}
 
 			}
 			else{
-				if(delta_fisher_score==1){
-					//return(Fisher)
+				if(delta_fisher==1){
 					return(J(nonmissing(parameters[i,.]),nonmissing(parameters[i,.]),0))
-					return(J(Q.get(Q.n_par,i),Q.get(Q.n_par,i),0))
-				}
-				if(delta_fisher_score==2){
-					//return(Score_gk)
-					return(J(Q.get(Q.n_par,i),N_gr*K,0))
 				}
 				Q.put(Q.delta, i, (pars_i*0) )
 			}
 
 		}
 
-		if(delta_fisher_score==0){
+		if(delta_fisher==0){
 			return(Q.get(Q.delta, .))
 		}
 	}
@@ -5175,15 +5293,6 @@ mata:
 	}
 
 
-	function grm_dummy(real matrix Ui , real scalar max_cat){
-		Ui_dummy = J(rows(Ui),max_cat,.)
-		for(c=1;c<=max_cat;c++){
-			Ui_dummy[.,c] = (Ui :> (c-1))
-		}
-		return(Ui_dummy)
-	}
-
-
 	void starting_values_guess(_Q, _G, real scalar guessing_lrcrit, real matrix f_ik, real matrix p_ik, pointer matrix point_Uigc, pointer matrix point_Fg){
 
 		class ITEMS scalar Q
@@ -5201,7 +5310,7 @@ mata:
 			for(g=1;g<=N_gr;g++){
 				Fg = *point_Fg[g]
 				itemselectrange_g=select((1::I),Q.get(Q.g_tot,.)[.,g]:>0)
-				Qg=selectQ(Q,Q.get(Q.names,itemselectrange_g))
+				Qg=selectQ(Q,itemselectrange_g)
 				Gg=selectG(G,g)
 				PXk_Uj = eE_step(Qg, Gg, point_Uigc[.,g])
 				logL_0[g] = sum( Fg :* ln(rowsum(PXk_Uj)) )
@@ -5310,7 +5419,7 @@ mata:
 						for(g=1;g<=N_gr;g++){
 							Fg = *point_Fg[g]
 							itemselectrange_g=select((1::I),Qx.get(Qx.g_tot,.)[.,g]:>0)
-							Qg=selectQ(Qx,Qx.get(Qx.names,itemselectrange_g))
+							Qg=selectQ(Qx,itemselectrange_g)
 							Gg=selectG(G,g)
 							PXk_Uj = eE_step(Qg, Gg, point_Uigc[.,g])
 							logL[g] = sum( Fg :* ln(rowsum(PXk_Uj)) )
@@ -5793,7 +5902,7 @@ mata:
 
 			itemselectrange_g=select((1::Qx.n),Qx.get(Qx.g_tot,.)[.,g]:>0)
 
-			Qg				= cloneQ(selectQ(Qx,Qx.get(Qx.names,itemselectrange_g)))
+			Qg				= selectQ(Qx,itemselectrange_g)
 			I_g				= Qg.n
 
 			for(i=1;i<=I_g;i++){
@@ -5961,8 +6070,8 @@ mata:
 
 				itemselectrange_g=select((1::I),Q.get(Q.g_tot,.)[.,g]:>0)
 
-				Qg=cloneQ(selectQ(Q,Q.get(Q.names,itemselectrange_g)))
-				Gg=cloneG(selectG(Gx,g))
+				Qg=selectQ(Q,itemselectrange_g)
+				Gg=selectG(Gx,g)
 
 				PXk_Uj_all[range_start::range_stop,.]= *( PXk_Uj_fit_g(Qg, Gg, point_Uigc[.,g], 0)[1] )
 
@@ -5986,7 +6095,7 @@ mata:
 		class GROUPS scalar Gx
 		Gx=cloneG(G)
 		nip=151
-		quad_GH	= get_quad_GH(nip,Gx.get(Gx.pars,.))
+		quad_GH	= Gx.get_quad_GH(nip)
 		Gx.put(Gx.X_k,.,*quad_GH[1])
 		Gx.put(Gx.A_k,.,*quad_GH[2])
 
@@ -6001,7 +6110,7 @@ mata:
 			U	=	borders_icc[d+1]
 			L	=	borders_icc[d]
 
-			quad_GL	= get_quad_GL(U, L, K, Gx.get(Gx.pars,.))
+			quad_GL	= Gx.get_quad_GL(U, L, K)
 			Gx.put(Gx.X_k,.,*quad_GL[1])
 			Gx.put(Gx.A_k,.,*quad_GL[2])
 
@@ -6208,7 +6317,9 @@ mata:
 	}
 
 
-	pointer get_quad_GH(real scalar nip, real matrix DIST){
+	real matrix QUADRATURE::hermite(real scalar nip){
+		if(GH[nip]!=NULL) return(*GH[nip])
+
 		if(stataversion()>=1200){
 			temp=_gauss_hermite_nodes(nip)
 			XGH_k=temp[1,.]
@@ -6232,16 +6343,22 @@ mata:
 		}
 		X_k0 = (XGH_k*2^0.5)
 		A_k0 = (AGH_k/pi()^0.5)
+		GH[nip] = &(X_k0 \ A_k0)
+		return(*GH[nip])
+	}
 
-		A_k = J(rows(DIST),1,A_k0)
-		X_k = J(rows(DIST),nip,.)
+	pointer GROUPS::get_quad_GH(real scalar nip){
+		rule = quadrature->hermite(nip)
+		DIST = get(pars,.)
+		weights = J(rows(DIST),1,rule[2,.])
+		nodes = J(rows(DIST),nip,.)
 		for(g=1;g<=rows(DIST);g++){
-			X_k[g,.]=X_k0:*DIST[g,2]:+DIST[g,1]
+			nodes[g,.] = rule[1,.]:*DIST[g,2]:+DIST[g,1]
 		}
 
 		results=J(2,1,NULL)
-		results[1]=return_pointer(X_k)
-		results[2]=return_pointer(A_k)
+		results[1]=return_pointer(nodes)
+		results[2]=return_pointer(weights)
 		return(results)
 	}
 
@@ -6277,27 +6394,6 @@ mata:
 		}
 		return(pointer_vector)
 	}
-
-
-	function restrict_point_Uigc(real matrix item_range, real matrix item_group_totalobs,  pointer matrix point_Uigc){
-
-	 	point_Uigc_restricted=J(rows(point_Uigc),cols(point_Uigc),NULL)
-	 	N_gr=cols(item_group_totalobs)
-	 	I=rows(item_group_totalobs)
-	 	for(g=1;g<=N_gr;g++){
-	 		point_Uigc_G=J(0,1,NULL)
-	 		for(i=1;i<=I;i++){
-		 		if(item_group_totalobs[i,g]>0 & sum(item_range:==i)>0){
-		 			i_g = sum(item_group_totalobs[1::i,g]:>0)
-		 			point_Uigc_G=point_Uigc_G\point_Uigc[i_g,g]
-		 		}
-		 	}
-		 	if(rows(point_Uigc_G)){
-		 		point_Uigc_restricted[1::rows(point_Uigc_G),g]=point_Uigc_G
-		 	}
-	 	}
-	 	return(point_Uigc_restricted)
-	 }
 
 
 	function return_group_item_info(_Q,string scalar catimatrix, string scalar touse, string scalar group, real scalar ref){
@@ -7212,7 +7308,7 @@ mata:
 		I=rows(parameters_g)
 
 		K=151
-		quad_GH		= get_quad_GH(K,Gx.get(Gx.pars,.))
+		quad_GH		= Gx.get_quad_GH(K)
 		quadpts 	= *quad_GH[1]
 		P_quadpts	= *quad_GH[2]
 
@@ -7345,7 +7441,7 @@ mata:
 		N_gr=Gx.n
 
 		K=151
-		quad_GH	= get_quad_GH(K,Gx.get(Gx.pars,.))
+		quad_GH	= Gx.get_quad_GH(K)
 		Gx.put(Gx.X_k,.,*quad_GH[1])
 		Gx.put(Gx.A_k,.,*quad_GH[2])
 
@@ -7385,7 +7481,7 @@ mata:
 			U=borders[d+1]
 			L=borders[d]
 
-			quad_GL	= get_quad_GL(U, L, K, Gx.get(Gx.pars,.))
+			quad_GL	= Gx.get_quad_GL(U, L, K)
 			Gx.put(Gx.X_k,.,*quad_GL[1])
 			Gx.put(Gx.A_k,.,*quad_GL[2])
 			quadpts		= *quad_GL[1]'
@@ -7548,7 +7644,7 @@ mata:
 			L=bord[d]
 
 			// performed only on the refference distribution; would be better to average distributions over number of item observations within groups
-			quad_GL	= get_quad_GL(U, L, K, Gx.get(Gx.pars,1))
+			quad_GL	= Gx.get_quad_GL(U, L, K, 1)
 			quadpts= (*quad_GL[1]')
 			P_N01_quadpts= (*quad_GL[2]')
 
@@ -7691,8 +7787,8 @@ mata:
 				range_stop=range_stop+nonmiss_U_ig_count[g]
 
 				itemselectrange_g=select((1::I),Q.get(Q.g_tot,.)[.,g]:>0)
-				Qg=cloneQ(selectQ(Q,Q.get(Q.names,itemselectrange_g)))
-				Gg=cloneG(selectG(Gx,g))
+				Qg=selectQ(Q,itemselectrange_g)
+				Gg=selectG(Gx,g)
 
 				item_for_fit_g=select((1::rows(itemselectrange_g)),itemselectrange_g:==item_for_fit)
 
@@ -7815,10 +7911,11 @@ mata:
 		return(results)
 	}
 
-	// part of get_quad_GL() function below adapts a code from:
+	// Standard Gauss-Legendre rule adapted from:
 	// Adrian Mander, 2012. "INTEGRATE: Stata module to perform one-dimensional integration,"
 	// Statistical Software Components S457429, Boston College Department of Economics, revised 10 Aug 2018.
-	pointer get_quad_GL(real scalar UP, real scalar LO, real scalar nip, real matrix DIST){
+	real matrix QUADRATURE::legendre(real scalar nip){
+		if(GL[nip]!=NULL) return(*GL[nip])
 
 		i = (1..nip-1)
 		b = i:/sqrt(4:*i:^2:-1)
@@ -7829,19 +7926,29 @@ mata:
 		XGL_k=.
 		symeigensystem(CM, V, XGL_k)
 		AGL_k = (2:* V':^2)[,1]'
+		GL[nip] = &(XGL_k \ AGL_k)
+		return(*GL[nip])
+	}
 
-		X_k = J(rows(DIST),nip,.)
-		A_k = J(rows(DIST),nip,.)
+	pointer GROUPS::get_quad_GL(real scalar UP, real scalar LO, real scalar nip, | real scalar group){
+		rule = quadrature->legendre(nip)
+		XGL_k = rule[1,.]
+		AGL_k = rule[2,.]
+		if(args()==3) DIST = get(pars,.)
+		else DIST = get(pars,group)
+
+		nodes = J(rows(DIST),nip,.)
+		weights = J(rows(DIST),nip,.)
 		for(g=1;g<=rows(DIST);g++){
-			X_k[g,.]= ( (UP-LO) :* XGL_k :+ (UP+LO) ) :/2
-			A_k[g,.]= (UP-LO) :* AGL_k :* normalden( X_k[g,.] ,DIST[g,1],DIST[g,2] )/2
+			nodes[g,.]= ( (UP-LO) :* XGL_k :+ (UP+LO) ) :/2
+			weights[g,.]= (UP-LO) :* AGL_k :* normalden( nodes[g,.] ,DIST[g,1],DIST[g,2] )/2
 		}
-		X_k=X_k[.,nip..1]
-		A_k=A_k[.,nip..1]
+		nodes=nodes[.,nip..1]
+		weights=weights[.,nip..1]
 
 		results=J(2,1,NULL)
-		results[1]=return_pointer(X_k)
-		results[2]=return_pointer(A_k)
+		results[1]=return_pointer(nodes)
+		results[2]=return_pointer(weights)
 		return(results)
 	}
 
@@ -8020,9 +8127,8 @@ mata:
 			}
 		}
 
-		quad_GH	= get_quad_GH(nip,DIST')
-
 		G.put(G.pars,.,DIST')
+		quad_GH	= G.get_quad_GH(nip)
 		G.put(G.X_k,.,*quad_GH[1])
 		G.put(G.A_k,.,*quad_GH[2])
 
@@ -8044,41 +8150,53 @@ mata:
 
 
 
-	function selectQ(_Q, string colvector namevec){
+	function selectQ(_Q, transmorphic colvector items){
 		class ITEMS scalar selectQ
 		selectQ=_Q
-		selectQ.populate(namevec)
+		if(eltype(items)=="string"){
+			selectQ.populate(items)
+		}
+		else{
+			if(eltype(items)!="real") _error(3250)
+			if(any((items:<1) :| (items:>selectQ.n) :| (items:!=floor(items)))) _error(3301)
+			// Retain the requested order and share each selected item's properties.
+			selectQ.ITEMS_DATA=selectQ.ITEMS_DATA[items,.]
+			selectQ.n=rows(items)
+		}
 		return(selectQ)
 	}
 
 	function selectG(_G, real colvector groups){
 		class GROUPS scalar selectG
 		selectG=_G
-		values=selectG.get(selectG.val,groups)
-		selectG.populate(values)
+		if(groups==.) return(selectG)
+		if(any((groups:<1) :| (groups:>selectG.n) :| (groups:!=floor(groups)))) _error(3301)
+		// Select by position, even when several entries refer to the same group.
+		selectG.GROUPS_DATA=selectG.GROUPS_DATA[groups,.]
+		selectG.n=rows(groups)
 		return(selectG)
 	}
 
-	function cloneQ(_Q){
-		class ITEMS scalar Q
-		Q=_Q
+	function cloneQ(class ITEMS scalar Q){
 		class ITEMS scalar cloneQ
-		cloneQ.populate(Q.get(Q.names,.))
-		for(p=1;p<=Q.n_prop;p++){
-			for(i=1;i<=Q.n;i++){
-				cloneQ.put(p,i,Q.get(p,i))
-			}
+		cloneQ.n = Q.n
+		cloneQ.ITEMS_DATA = J(Q.n,1,NULL)
+		// Copy each occurrence separately, including repeated DIF items.
+		// Shared values must be replaced via put().
+		for(i=1;i<=Q.n;i++){
+			cloneQ.ITEMS_DATA[i] = return_pointer((*Q.ITEMS_DATA[i])[.,.])
 		}
 		return(cloneQ)
 	}
 
-	function cloneG(_G){
-		class GROUPS scalar G
-		G=_G
+	function cloneG(class GROUPS scalar G){
 		class GROUPS scalar cloneG
-		cloneG.populate(G.get(G.val,.))
-		for(p=1;p<=G.n_prop;p++){
-			cloneG.put(p,.,G.get(p,.))
+		cloneG.n = G.n
+		cloneG.quadrature = G.quadrature
+		cloneG.GROUPS_DATA = J(G.n,1,NULL)
+		// Copy each property vector. Shared values must be replaced via put().
+		for(g=1;g<=G.n;g++){
+			cloneG.GROUPS_DATA[g] = return_pointer((*G.GROUPS_DATA[g])[.,.])
 		}
 		return(cloneG)
 	}
@@ -8517,11 +8635,6 @@ mata:
 
 		N_itms			= Q.n
 		itemlist	= Q.get(Q.names,.)
-		items=""
-		for(i=1;i<=N_itms;i++){
-			items=items+" "+itemlist[i]
-		}
-
 		N_obs = st_nobs()
 
 		Theta_id = select((1::N_obs),group_rec_data:!=.)
@@ -8533,7 +8646,9 @@ mata:
 	//	establishing pointers and sorting stuff
 		point_Uigc=J(N_itms,N_gr,NULL)
 		point_Fg=J(N_gr,1,NULL)
-		row_Theta_dup=1
+		block_size=128
+		offset=0
+		pattern_offset=0
 		for(g=1;g<=N_gr;g++){
 
 			Theta_id_g = select(Theta_id,group_rec_data[Theta_id]:==g)
@@ -8545,66 +8660,59 @@ mata:
 			point_item_cats_g = point_item_cats[itemselectrange_g]
 			I_g = rows(itemlist_g)
 
-			U_g=sort((st_data(Theta_id_g,itemlist_g'),Theta_id_g),(1..I_g+1))
-
-			Theta_id_sorted[ (nonmissing(Theta_id_sorted)+1) :: (nonmissing(Theta_id_sorted)+N_Theta_id_g)]=U_g[.,I_g+1]
-			U_g=U_g[.,(1..I_g)]
-
-			Fg=J(N_Theta_id_g,1,.)
-			unique_pattern_rows=J(N_Theta_id_g,1,0)
-			pattern=U_g[1,.]
-			counter=0
-			rowFg=1
-			for(j=1;j<=N_Theta_id_g;j++){
-				if(rowsum(U_g[j,.]:==pattern)==I_g){
-					counter++
-					if(j>1){
-						Theta_dup[row_Theta_dup]=Theta_dup[row_Theta_dup-1]
+			// Refine tied rows in blocks. Each rank is the first position of a
+			// response pattern in the current order. Singleton positions are final.
+			v=st_varindex(itemlist_g')
+			ids=Theta_id_g
+			active=1::N_Theta_id_g
+			rank_g=J(N_Theta_id_g,1,1)
+			for(lo=1;lo<=I_g;lo=lo+block_size){
+				hi=min((lo+block_size-1,I_g))
+				U_g=(rank_g[active],st_data(ids[active],v[lo..hi]))
+				// Break ties by the original observation number, as in the full sort.
+				idx=order((U_g,ids[active]),1..(cols(U_g)+1))
+				ids[active]=ids[active[idx]]
+				tied=J(rows(active),1,0)
+				pattern=U_g[idx[1],.]
+				first=active[1]
+				for(j=2;j<=rows(active);j++){
+					current=U_g[idx[j],.]
+					if(current==pattern){
+						tied[j-1]=1
+						tied[j]=1
 					}
 					else{
-						if(g==1){
-							Theta_dup[row_Theta_dup]=1
-						}
-						else{
-							Theta_dup[row_Theta_dup]=max(Theta_dup)+1
-						}
+						first=active[j]
+						pattern=current
 					}
+					rank_g[active[j]]=first
 				}
-				else{
-					unique_pattern_rows[j-1]=1
-					Fg[rowFg]=counter
-					Theta_dup[row_Theta_dup]=Theta_dup[row_Theta_dup-1]+1
-					pattern=U_g[j,.]
-					counter=1
-					rowFg++
-				}
-				row_Theta_dup++
-			}
-			Fg[rowFg]=counter
-			unique_pattern_rows[j-1]=1
-			U_g=select(U_g,unique_pattern_rows)
-
-	//	establishing pointer to fweights
-				point_Fg[g]=return_pointer(Fg[1::nonmissing(Fg)])
-
-	//	establishing pointers to category ranges
-				for(i=1;i<=I_g;i++){
-					point_Uigc[i,g]=&return_category_range_pointers(*point_item_cats_g[i],U_g[.,i])
-				}
+				U_g=J(0,0,.)
+				active=select(active,tied)
+				if(!rows(active)) break
 			}
 
+			span=(offset+1)::(offset+N_Theta_id_g)
+			Theta_id_sorted[span]=ids
+			Theta_dup[span]=pattern_offset:+runningsum(rank_g:==(1::N_Theta_id_g))
+			ranges=panelsetup(rank_g,1)
+			point_Fg[g]=return_pointer(ranges[.,2]-ranges[.,1]:+1)
+			offset=offset+N_Theta_id_g
+			pattern_offset=pattern_offset+rows(ranges)
 
-
-	// getting rid of these huge matrices
-			Theta_id_g=J(0,0,.)
-			Fg=J(0,0,.)
-			U_g=J(0,0,.)
-			G.data=J(0,0,.)
-
-			for(g=1;g<=N_gr;g++){
-				G.put(G.n_uniq,g,rows(*point_Fg[g]))
-				G.put(G.n_total,g,sum(*point_Fg[g]))
+			// Read one response per pattern for every item, including unsorted columns.
+			if(rows(ranges)<N_Theta_id_g) ids=ids[ranges[.,1]]
+			for(i=1;i<=I_g;i++){
+				point_Uigc[i,g]=&return_category_range_pointers(*point_item_cats_g[i],st_data(ids,v[i]))
 			}
+		}
+
+		G.data=J(0,0,.)
+
+		for(g=1;g<=N_gr;g++){
+			G.put(G.n_uniq,g,rows(*point_Fg[g]))
+			G.put(G.n_total,g,sum(*point_Fg[g]))
+		}
 
 		results = J(4,1,NULL)
 		results[1] = &point_Uigc
@@ -8697,25 +8805,41 @@ mata:
 
 	}
 
-	void graph_save(string scalar icc_format, string scalar filename){
+	void draw_and_save_graph(string scalar command, string scalar filename, string scalar icc_format,
+	                         string scalar twoway, real scalar cleargraphs){
+		// The graph in memory and its file need not have the same name.
+		graph_name="Graph"
+		name_option=""
+		if(strpos(twoway,"name"+char(40))){
+			stata("__uirt_graph_name, "+twoway)
+			if(st_local("uirt_graph_name")!="") graph_name=st_local("uirt_graph_name")
+		}
+		else if(!cleargraphs){
+			graph_name=filename
+			stata("cap graph drop "+graph_name)
+			name_option=" name("+graph_name+")"
+		}
+		stata(command+name_option)
+
+		export_name=" name("+graph_name+")"
 		if(icc_format=="gph"){
-			stata("qui graph save "+filename+", replace")
+			stata("qui graph save "+graph_name+" "+filename+", replace")
 		}
 		if(icc_format=="eps"){
-				stata("qui graph export "+filename+".eps,  mag(200)  replace")
+			stata("qui graph export "+filename+".eps,"+export_name+" mag(200) replace")
 		}
 		if(icc_format=="png"){
 			if("`c(os)'"=="Windows"){
-				stata("qui graph export "+filename+".png, width(1244) replace")
+				stata("qui graph export "+filename+".png,"+export_name+" width(1244) replace")
 			}
 			if("`c(os)'"=="Unix"){
 
 				if(fileexists(filename+".png")){
 					unlink(filename+".png")
 				}
-				errcode = _stata("cap graph export "+filename+".png, width(1244) replace")
+				errcode = _stata("cap graph export "+filename+".png,"+export_name+" width(1244) replace")
 				if(errcode | fileexists(filename+".png")==0 ){
-					stata("qui graph export "+filename+".eps,  mag(200)  replace")
+					stata("qui graph export "+filename+".eps,"+export_name+" mag(200) replace")
 					stata("! gs -dSAFER -dEPSCrop -r160 -sDEVICE=pngalpha -o "+filename+".png "+filename+".eps")
 					if(fileexists(filename+".png")){
 						unlink(filename+".eps")
@@ -8751,7 +8875,7 @@ mata:
 					++r
 					i_name			= Qx.get(Qx.names,i)
 					i_names[r]  	= i_name
-					i_functions[r] = item_information_function( selectQ(Qx,i_name) )
+					i_functions[r] = item_information_function( selectQ(Qx,i) )
 				}
 			}
 

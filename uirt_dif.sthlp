@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 1.1 2022.01.25}{...}
+{* *! version 1.2 2026.12.20}{...}
 {viewerjumpto "Syntax" "uirt_dif##syntax"}{...}
 {viewerjumpto "Description" "uirt_dif##description"}{...}
 {viewerjumpto "Options" "uirt_dif##options"}{...}

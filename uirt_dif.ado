@@ -1,6 +1,6 @@
 *uirt_dif.ado 
-*ver 1.1
-*2022.03.25
+*ver 1.2
+*2026.12.20
 *everythingthatcounts@gmail.com
 
 cap m: mata drop  _display_matrix_as_table()
@@ -56,36 +56,33 @@ syntax [varlist] [, CLeargraphs Format(str) Colors(str) tw(str asis)]
 				else{
 					local dif_tw=""
 				}
-			
-			
-				local cmdstrip="`e(cmdstrip)'"
-				local cmdstrip_a=substr("`cmdstrip'", 1, strpos("`cmdstrip'","gr(")-1)
-				local cmdstrip_b=substr("`cmdstrip'", strpos("`cmdstrip'","gr("),strlen("`cmdstrip'"))
-				local insertpos=strpos("`cmdstrip_b'",")")
-				local tocomaornottocoma= ","*(strpos(substr("`cmdstrip_b'",1,`insertpos'-1),",")==0)
-				
-				
-				local cmdstrip_b=substr("`cmdstrip_b'",1,`insertpos'-1)+"`tocomaornottocoma' dif(`varlist') `dif_format'`dif_colors'"+`"`dif_tw'"'+substr("`cmdstrip_b'",`insertpos',strlen("`cmdstrip_b'"))
-				local cmdstrip="`cmdstrip_a' "+`"`cmdstrip_b'"'
 			}
-			
 
-			m: backup_e=st_tempname()
-			m: stata("qui estimates store "+backup_e)
-			
-			m: st_local("errcode",strofreal(_stata(`"`cmdstrip'"' +" fix(prev used) err(stored) nit(0) tr(0) not noh")))
-			if(`errcode'){
-				exit `errcode'
+			* e(cmdstrip) puts gr() first. Keep nested ref() and commas in if expressions intact.
+			local cmdstrip `"`e(cmdstrip)'"'
+			gettoken model options : cmdstrip, parse(",") bind
+			gettoken comma options : options, parse(",")
+			gettoken group rest : options, bind
+			if substr("`group'",1,3)!="gr(" | substr("`group'",-1,1)!=")" {
+				display as error "group() missing or malformed in e(cmdstrip)"
+				exit 198
 			}
-			
-			
-			
-			mat temp_results=e(dif_results)
-			mat temp_par_GR=e(dif_item_par_GR)
-			mat temp_par_GF=e(dif_item_par_GF)
-			
-			m: stata("qui estimates restore "+backup_e)
-			m: stata("qui estimates drop "+backup_e)
+			local group = substr("`group'",1,strlen("`group'")-1)
+			if !strpos("`group'",",") local group "`group',"
+			local cmdstrip `"`model',`group' dif(`varlist')`dif_format'`dif_colors'`dif_tw' `cleargraphs') `rest'"'
+
+			tempname backup
+			quietly estimates store `backup'
+			capture noisily {
+				`cmdstrip' fix(prev used) err(stored) nit(0) tr(0) not noh
+				mat temp_results=e(dif_results)
+				mat temp_par_GR=e(dif_item_par_GR)
+				mat temp_par_GF=e(dif_item_par_GF)
+			}
+			local errcode = _rc
+			quietly estimates restore `backup'
+			quietly estimates drop `backup'
+			if `errcode' exit `errcode'
 		
 		}
 	
