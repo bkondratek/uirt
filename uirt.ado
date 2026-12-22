@@ -115,33 +115,33 @@ syntax [varlist] [if] [in] [, GRoup(str asis)  pcm(varlist) gpcm(varlist) GUEssi
 		m: check_matrices("`fix_imatrix'","`fix_cmatrix'","`fix_dmatrix'",.,`check_miss_fix', `check_a')
 
 *******************************************************
-		if(strlen("`errors'")==0){
-			local errors="cdm"
-			m: stored_V=J(0,0,.)
-		}
-		else{
-			if(lower("`errors'")=="cdm" | lower("`errors'")=="rem" | lower("`errors'")=="sem"| lower("`errors'")=="cp" | lower("`errors'")=="stored"){
-				if(lower("`errors'")=="cdm" | lower("`errors'")=="rem" | lower("`errors'")=="sem"| lower("`errors'")=="cp"){
-					local errors=lower("`errors'")
-					m: stored_V=J(0,0,.)
-				}
-				else{
-					if(lower("`errors'")=="stored" & `fix_V_greenlight'){
-						local errors=lower("`errors'")
-						m: stored_V=st_matrix("e(V)")
-						tempname stored_cns
-					}
-					else{
-						di as err "{p 0 2}errors(stored) require fix(prev) or fix(form()){p_end}"
-						exit 198
-					}
-				}
-			}
-			else{
-				di as err "{p 0 2}`errors' is not a valid errors() value;{p_end}"
-				di as err "{p 0 2}allowed values are: cdm | rem | sem | cp{p_end}"
+		local errors=lower(strtrim("`errors'"))
+		__errors_option `errors'
+		local errors "`s(method)'"
+		local covmethod "`s(covmethod)'"
+		local nofallback "`s(nofallback)'"
+		local err_options "`s(suboptions)'"
+		local err_note "`s(note)'"
+
+		if "`errors'"=="stored" {
+			if !`fix_V_greenlight' {
+				di as err "errors(stored) requires fix(prev) or fix(from(name))"
 				exit 198
 			}
+			m: stored_V=st_matrix("e(V)")
+			tempname stored_cns
+			// A stored covariance belongs to the original estimation model.
+			local covmethod "`e(V_type)'"
+			local n_priors=e(N_priors)
+		}
+		else {
+			m: stored_V=J(0,0,.)
+		}
+		if !inlist("`errors'","cdm","cp") & "`err_note'"!="" {
+			di "{p 0 2}Note: `err_note'{p_end}"
+		}
+		if "`errors'"=="sem" {
+			di as err "{p 0 2}Warning: supplemented EM is numerically unstable. Consider using errors(cdm).{p_end}"
 		}
 
 *************************************************
@@ -1054,6 +1054,16 @@ syntax [varlist] [if] [in] [, GRoup(str asis)  pcm(varlist) gpcm(varlist) GUEssi
 
 		m: uirt( "`touse'", "`items'", "`group'", `reference', `estimate_dist', `upd_quad_betw_em', "`errors'",stored_V, pcmlist, gpcmlist, guesslist, `guessing_attempts',`guessing_lrcrit', diflist,`add_theta', eap_names, "`theta_suffix'", `theta_nip', theta_scale, theta_notes, "`savingname'", "`fix_imatrix'", "`init_imatrix'", "`fix_cmatrix'", "`init_dmatrix'", "`fix_dmatrix'", `icc_cleargraphs',`icc_obs', icclist, chi2wlist, chi2w_control, sx2list, sx2_min_freq,`trace',`nip',`nit', `ninrf', `pv', "`pvreg'", `crit_ll', `crit_par', `icc_bins', `icc_pvbin', "`icc_format'",st_local("icc_tw"),icc_colours, icc_prefix_suffix, "`dif_format'",st_local("dif_tw"),dif_colours,`dif_cleargraphs', a_normal_prior, b_normal_prior, c_beta_prior, priorslist,esflist, `esf_bins', "`esf_format'",st_local("esf_tw"),esf_colour, esf_prefix_suffix, `esf_cleargraphs',`esf_obs', `esf_mode', inflist,`inf_mode', st_local("inf_tw"), `inf_ifgr', `check_a', "`checkll'"!="" )
 
+		ereturn local V_type "`covused'"
+		ereturn scalar N_priors=`n_priors'
+
+		if inlist("`errors'","cdm","cp") & "`err_options'"!="" {
+			if `n_priors'==0 {
+				local err_note "No free parameter has an active prior. Ignoring `err_options' in errors()."
+			}
+			if "`err_note'"!="" di "{p 0 2}Note: `err_note'{p_end}"
+		}
+
 		m: stata("ereturn local cmdline "+char(34)+eret_cmdline+char(34))
 		m: eret_cmdstrip=strtrim("uirt `e(depvar)' "+eret_if+" "+eret_in+","+etet_grstrip+" nip(`nip') ninrf(`ninrf') crit_par(`crit_par') crit_ll(`crit_ll') `anegative' "+eret_priorstrip+" `checkll'")
 		m: stata("ereturn local cmdstrip "+char(34)+eret_cmdstrip+char(34))
@@ -1081,6 +1091,67 @@ syntax [varlist] [if] [in] [, GRoup(str asis)  pcm(varlist) gpcm(varlist) GUEssi
 end
 
 // PROGRAMS TO HANDLE OPTIONS
+cap program drop __errors_option
+program define __errors_option, sclass
+syntax [anything(name=method)] [, *]
+	local method=strtrim("`method'")
+	if wordcount("`method'")>1 {
+		di as err "separate the method and suboptions with a comma, for example errors(cp, sandwich)"
+		exit 198
+	}
+	// Stata syntax treats nosandwich as a negation of sandwich and can
+	// silently discard it. Resolve the four flags explicitly instead.
+	foreach opt of local options {
+		if "`opt'"==substr("sandwich",1,strlen("`opt'")) local flag sandwich
+		else if strlen("`opt'")>=2 & "`opt'"==substr("esandwich",1,strlen("`opt'")) local flag esandwich
+		else if inlist("`opt'","nosandwich","nofallback") local flag "`opt'"
+		else {
+			di as err "invalid errors() suboption `opt'. Choose sandwich, esandwich or nofallback."
+			exit 198
+		}
+		if "``flag''"!="" {
+			di as err "`flag' specified more than once in errors()"
+			exit 198
+		}
+		local `flag' "`flag'"
+	}
+	if "`method'"=="" local method cdm
+	if !inlist("`method'","cp","cdm","rem","sem","stored") {
+		di as err "invalid errors() method `method'. Choose cp, cdm, rem or sem."
+		exit 198
+	}
+	if ("`sandwich'"!="") + ("`esandwich'"!="") + ("`nosandwich'"!="") > 1 {
+		di as err "specify only one of sandwich, esandwich or nosandwich in errors()"
+		exit 198
+	}
+
+	local options=strtrim("`sandwich'`esandwich'`nosandwich' `nofallback'")
+	local options=subinstr("`options'"," "," and ",.)
+	local covmethod "`method'"
+	if inlist("`method'","cp","cdm") {
+		// The final free parameters determine whether a sandwich applies.
+		if "`nosandwich'"=="" local covmethod "`method'-s"
+		if "`esandwich'"!="" {
+			if "`method'"=="cdm" local covmethod cdm-e
+			else local note "With CP, esandwich and sandwich are equivalent. Using sandwich."
+		}
+		if "`nofallback'"!="" & "`covmethod'"!="cdm-s" {
+			local note=strtrim("`note' Ignoring nofallback. Only the model-based CDM sandwich allows fallback.")
+			local nofallback
+		}
+	}
+	else if "`options'"!="" {
+		if "`method'"=="stored" local note "Reusing the stored covariance. Ignoring `options' in errors()."
+		else local note "Sandwich options apply only to CP and CDM. Ignoring `options' in errors()."
+		local nofallback
+	}
+	sreturn local method "`method'"
+	sreturn local covmethod "`covmethod'"
+	sreturn local nofallback "`nofallback'"
+	sreturn local suboptions "`options'"
+	sreturn local note "`note'"
+end
+
 cap program drop __priors_option
 program define __priors_option, sclass
 syntax varlist [, Anormal(numlist max=2 min=2) Bnormal(numlist max=2 min=2) Cbeta(numlist max=2 min=2)]
@@ -1915,15 +1986,24 @@ mata:
 		else df_m = 2*G.n - sum(G.get(G.cns,.)) + sum(Q.get(Q.n_par,.)) - sum(Q.get(Q.n_fix,.))
 
 // ERRORS
+		covused=st_local("covmethod")
+		if(errors!="stored" & errors!="."){
+			// Count each penalised free parameter once, before PCM rescaling.
+			cns=create_long_vector(Q,G,"cns")
+			free_idx=select(1::rows(cns),cns:==0)
+			penalty=prior_information(Q,2*G.n,Q.get(Q.n_par,.),cns,free_idx)
+			st_local("n_priors",strtrim(strofreal(sum(penalty:>0),"%18.0f")))
+			if(!rows(penalty)) covused=errors
+		}
 		if(errors!="."){
 			if(errors=="sem" | errors=="rem" |  errors=="cdm" ){
 				perturbation = crit_par*10
-				errors_DM_results		= errors_DM(Q, G, errors, perturbation, long_EMhistory_matrix, point_Uigc, point_Fg, N_iter_NRF, crit_par)
+				errors_DM_results		= errors_DM(Q, G, errors, perturbation, long_EMhistory_matrix, point_Uigc, point_Fg, N_iter_NRF, crit_par, free_idx, penalty, covused, st_local("nofallback")!="")
 				V						= *errors_DM_results[1]
 				eret_Cns				= *errors_DM_results[2]
 			}
 			if(errors=="cp"){
-				errors_CP_results		=	errors_CP(Q, G, point_Uigc, point_Fg)
+				errors_CP_results		=	errors_CP(Q, G, point_Uigc, point_Fg, free_idx, penalty, covused)
 				V						= *errors_CP_results[1]
 				eret_Cns				= *errors_CP_results[2]
 			}
@@ -2151,6 +2231,7 @@ mata:
 
 
 // ereturn posting
+	st_local("covused",covused)
 
 	stata("ereturn clear")
 
@@ -2247,15 +2328,15 @@ mata:
 		return((t:-abs(t)):/2 :- ln1p(exp(-abs(t))))
 	}
 
-	// Add prior curvature once per free item parameter, across all groups.
+	// Prior curvature once per free item parameter, across all groups.
 	// Use the same parameterisation and prior definitions as m_step().
-	void cp_add_prior_info(class ITEMS scalar Q, real scalar n_dist, real colvector n_par_i,
-		real colvector cns, real colvector free_idx, real matrix info)
+	real colvector prior_information(class ITEMS scalar Q, real scalar n_dist, real colvector n_par_i,
+		real colvector cns, real colvector free_idx)
 	{
 		pa=Q.get(Q.a_prior,.)
 		pb=Q.get(Q.b_prior,.)
 		pc=Q.get(Q.c_prior,.)
-		if(cols(pa)<2 & cols(pb)<2 & cols(pc)<2) return
+		if(cols(pa)<2 & cols(pb)<2 & cols(pc)<2) return(J(0,1,.))
 
 		model=Q.get(Q.m_curr,.)
 		penalty=J(rows(cns),1,0)
@@ -2277,26 +2358,36 @@ mata:
 			}
 			pos=pos+n_par_i[i]
 		}
-		for(j=1;j<=rows(free_idx);j++){
-			info[j,j]=info[j,j]+penalty[free_idx[j]]
-		}
+		if(!any(penalty)) return(J(0,1,.))
+		return(penalty[free_idx])
 	}
 
-	pointer colvector errors_CP(_Q, _G, pointer matrix point_Uigc, pointer matrix point_Fg){
+	// All columns must come from the original symmetric covariance.
+	real matrix sandwich_prior(real matrix V, real colvector penalty){
+		ix=selectindex(penalty:>0)
+		W=V[.,ix]:*sqrt(penalty[ix])'
+		return(V-W*W')
+	}
 
-		class ITEMS scalar Q
-		Q=_Q
-		class GROUPS scalar G
-		G=_G
+	// Given positive definite V, V-VPV is positive definite iff this
+	// smaller matrix is. Test the full block, including cross-covariances.
+	real scalar cdm_sandwich_ok(real matrix V, real colvector penalty){
+		ix=selectindex(penalty:>0)
+		if(hasmissing(V) | hasmissing(penalty)) return(0)
+		if(hasmissing(cholesky(V))) return(0)
+		w=sqrt(penalty[ix])
+		K=I(rows(ix))-(V[ix,ix']:*w):*w'
+		// Avoid taking a difference at the numerical singularity.
+		return(!hasmissing(cholesky(K-1e-12*I(rows(ix)))))
+	}
 
-		N_gr	= G.n
-		I		= Q.n
-
-		cns = create_long_vector(Q,G,"cns")
-		N_par = rows(cns)
-		free_idx = select(1::N_par, cns:==0)
-		N_free = rows(free_idx)
-
+	// Response information on free coordinates, without any prior term.
+	real matrix score_crossproduct(class ITEMS scalar Q, class GROUPS scalar G,
+		pointer matrix point_Uigc, pointer matrix point_Fg, real colvector free_idx){
+		N_gr=G.n
+		I=Q.n
+		N_par=2*N_gr+sum(Q.get(Q.n_par,.))
+		N_free=rows(free_idx)
 		long_obsdata_Score_crosspr = J(N_free,N_free,0)
 
 		class ITEMS scalar Qg
@@ -2550,11 +2641,24 @@ mata:
 			long_obsdata_Score_crosspr[free_g,free_g'] = long_obsdata_Score_crosspr[free_g,free_g'] :+ cross(crossme_g,Fg,crossme_g)
 		}
 
-		// Invert only free parameters on the estimation scale, before PCM rescaling.
-		V = J(N_par,N_par,0)
-		if(N_free){
-			cp_add_prior_info(Q, 2*N_gr, n_par_i, cns, free_idx, long_obsdata_Score_crosspr)
-			V[free_idx,free_idx'] = invsym(long_obsdata_Score_crosspr)
+		return(long_obsdata_Score_crosspr)
+	}
+
+	pointer colvector errors_CP(_Q, _G, pointer matrix point_Uigc, pointer matrix point_Fg,
+		real colvector free_idx, real colvector p, string scalar used){
+		class ITEMS scalar Q
+		Q=_Q
+		class GROUPS scalar G
+		G=_G
+
+		N_par=2*G.n+sum(Q.get(Q.n_par,.))
+		V=J(N_par,N_par,0)
+		if(rows(free_idx)){
+			info=score_crossproduct(Q,G,point_Uigc,point_Fg,free_idx)
+			for(j=1;j<=rows(p);j++) info[j,j]=info[j,j]+p[j]
+			V_free=invsym(info)
+			if(used=="cp-s") V_free=sandwich_prior(V_free,p)
+			V[free_idx,free_idx']=V_free
 		}
 
 		// rescaling if pcm
@@ -2622,7 +2726,8 @@ mata:
 		return(X_k_upd_quad)
 	}
 
-	pointer colvector errors_DM(_Q, _G, string scalar errors, real scalar perturbation, real matrix long_EMhistory_matrix, pointer matrix point_Uigc, pointer matrix point_Fg, real scalar N_iter_NRF, real scalar crit_par){
+	pointer colvector errors_DM(_Q, _G, string scalar errors, real scalar perturbation, real matrix long_EMhistory_matrix, pointer matrix point_Uigc, pointer matrix point_Fg, real scalar N_iter_NRF, real scalar crit_par,
+		real colvector free_idx, real colvector p, string scalar used, real scalar nofallback){
 
 		class ITEMS scalar Q
 		Q=_Q
@@ -2636,7 +2741,6 @@ mata:
 		N_par=rows(long_final_estimates)
 
 		// compute Fisher information
-		free_idx = select(1::N_par, create_long_vector(Q,G,"cns"):==0)
 		N_free = rows(free_idx)
 		Fisher_free = J(N_free,N_free,0)
 
@@ -2901,7 +3005,21 @@ mata:
 				DM_free = long_DM_marix[free_idx,free_idx']
 			}
 			V_free = invsym(Fisher_free) * luinv(I(N_free) - DM_free)
-			V[free_idx,free_idx'] = (makesymmetric(V_free):+makesymmetric(V_free')):/2
+			V_free = (makesymmetric(V_free):+makesymmetric(V_free')):/2
+			if(used=="cdm-s"){
+				if(cdm_sandwich_ok(V_free,p)) V_free=sandwich_prior(V_free,p)
+				else{
+					if(nofallback) _error("CDM sandwich failed the positive definiteness check. Remove nofallback or use errors(cdm, es).")
+					display("{err}Warning: the CDM sandwich failed the positive definiteness check. Using the empirical sandwich for the full covariance matrix.")
+					used="cdm-e"
+				}
+			}
+			if(used=="cdm-e"){
+				B=score_crossproduct(Q,G,point_Uigc,point_Fg,free_idx)
+				V_free=V_free*B*V_free
+				V_free=(makesymmetric(V_free):+makesymmetric(V_free')):/2
+			}
+			V[free_idx,free_idx']=V_free
 		}
 
 		// rescaling if pcm
@@ -7545,6 +7663,11 @@ mata:
 			class ITEMS scalar Q
 			Q=_Q
 
+			// A repeated initialisation can drop every item named in priors().
+			if(!Q.n){
+				display("Note: All items named in priors() were dropped. No priors will be applied.")
+				return
+			}
 			viable_for_priors= select((1::Q.n),strpos(Q.get(Q.m_curr,.),"plm"))
 
 			if(rows(viable_for_priors)){
@@ -7578,7 +7701,7 @@ mata:
 
 
 			}
-			else{
+			else if(!all(Q.get(Q.init_fail,.):>0)){
 				stata("di in red "+char(34)+"{p 0 2}Warning: priors are implemented only for 2plm and 3plm items and there are no such items in varlist of priors() option; priors will not be used{p_end}"+char(34))
 			}
 
