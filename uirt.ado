@@ -1065,6 +1065,17 @@ syntax [varlist] [if] [in] [, GRoup(str asis)  pcm(varlist) gpcm(varlist) GUEssi
 		}
 
 		m: stata("ereturn local cmdline "+char(34)+eret_cmdline+char(34))
+		// Replay explicit priors only for items retained in the fitted model.
+		if "`priors_list'"!="" {
+			local fitted_items "`e(depvar)'"
+			local kept : list priors_list & fitted_items
+			if "`kept'"=="" {
+				m: eret_priorstrip=""
+			}
+			else {
+				m: eret_priorstrip=subinstr(eret_priorstrip,"priors(`priors_list',","priors(`kept',",1)
+			}
+		}
 		m: eret_cmdstrip=strtrim("uirt `e(depvar)' "+eret_if+" "+eret_in+","+etet_grstrip+" nip(`nip') ninrf(`ninrf') crit_par(`crit_par') crit_ll(`crit_ll') `anegative' "+eret_priorstrip+" `checkll'")
 		m: stata("ereturn local cmdstrip "+char(34)+eret_cmdstrip+char(34))
 

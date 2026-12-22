@@ -1,6 +1,6 @@
 *uirt_theta.ado 
-*ver 1.2
-*2025.08.08
+*ver 1.3
+*2026.12.22
 *everythingthatcounts@gmail.com
 
 capture prog drop uirt_theta
@@ -20,24 +20,22 @@ syntax [namelist] [, eap nip(numlist integer max=1 >=2 <=195) pv(numlist integer
 			local postest="theta(`0')"	
 		}
 	
-		m: backup_e=st_tempname()
-		m: stata("qui estimates store "+backup_e)
-			
-		m: st_local("errcode",strofreal(_stata("`e(cmdstrip)' `postest' fix(prev used) err(stored) nit(0) tr(0) not noh")))
-		
-		if(`errcode'){
-			m: stata("qui estimates restore "+backup_e)
-			m: stata("qui estimates drop "+backup_e)
-			exit `errcode'
+		tempname backup
+		quietly estimates store `backup'
+		capture noisily {
+			`e(cmdstrip)' `postest' fix(prev used) err(stored) nit(0) tr(0) not noh
+			if strlen("`pvreg'") {
+				mat temp=e(pvreg_b_hist)
+			}
 		}
-		
-		if(strlen("`pvreg'")){
-			mat temp = e(pvreg_b_hist)
+		local errcode = _rc
+		quietly estimates restore `backup'
+		quietly estimates drop `backup'
+		if `errcode' exit `errcode'
+
+		if strlen("`pvreg'") {
 			return matrix pvreg_b_hist temp
 		}
-		
-		m: stata("qui estimates restore "+backup_e)
-		m: stata("qui estimates drop "+backup_e)
 	
 	}
 	

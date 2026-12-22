@@ -1,6 +1,6 @@
 *uirt_sx2.ado 
-*ver 1.0
-*2021.03.07
+*ver 1.1
+*2026.12.22
 *everythingthatcounts@gmail.com
 
 cap m: mata drop  _display_matrix_as_table()
@@ -16,7 +16,9 @@ syntax [varlist] [, MINFreq(numlist max=1 >0)]
 	else{
 	
 		m: decimals=(3,4,0,0)
-		local postest="sx2(`0')"
+		local args `"`0'"'
+		if inlist(substr(strtrim(`"`args'"'),1,1),"",",") local args `"*`args'"'
+		local postest `"sx2(`args')"'
 		
 		unab allvars: *
 		if("`allvars'"=="`varlist'"){
@@ -30,18 +32,16 @@ syntax [varlist] [, MINFreq(numlist max=1 >0)]
 			mat temp=e(item_fit_SX2)
 		}
 		else{
-			if("`postest'"=="sx2()"){
-				local postest="sx2(*)"
+			tempname backup
+			quietly estimates store `backup'
+			capture noisily {
+				`e(cmdstrip)' `postest' fix(prev used) err(stored) nit(0) tr(0) not noh
+				mat temp=e(item_fit_SX2)
 			}
-
-			m: backup_e=st_tempname()
-			m: stata("qui estimates store "+backup_e)
-			
-			m: stata("`e(cmdstrip)' `postest' fix(prev used) err(stored) nit(0) tr(0) not noh")
-			mat temp=e(item_fit_SX2)
-			
-			m: stata("qui estimates restore "+backup_e)
-			m: stata("qui estimates drop "+backup_e)
+			local errcode = _rc
+			quietly estimates restore `backup'
+			quietly estimates drop `backup'
+			if `errcode' exit `errcode'
 		
 		}
 	
