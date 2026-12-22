@@ -579,15 +579,17 @@ CDM is the default and is generally recommended when accurate standard errors ar
 {cmd:errors(cp)} estimates the information matrix by summing the outer products of individual marginal likelihood scores.
 For each response pattern, CP averages the complete-data scores over the posterior distribution of ability and weights the resulting outer product by the pattern frequency.
 CP is usually considerably faster than CDM. In smaller samples, CP may produce more variable standard errors and somewhat conservative confidence intervals.
-With {opt priors()}, CP evaluates the scores at the penalised estimates but does not include the curvature of the item parameter priors.
+With {opt priors()}, CP evaluates the scores at the penalised estimates.
+Before inversion, CP adds the negative second derivative of each free parameter's log prior to the corresponding diagonal entry of the information matrix.
 
 {pmore}
 REM (Richardson extrapolation method) for differentiation of EM mapping is (unnecessarily) more precise that CDM, at cost of doubling the computational expense.
 SEM (supplemented EM) for differentiation of EM mapping usually takes the most time and is unstable - not recommended, included for research purposes.
 
 {phang}
-{opt pr:iors(varlist [,opts])} is used to provide a list of items to estimate with priors. Only dichotomous items are supported.
-When * is typed for {it:varlist}, the priors specified in {it:opts} will be applied to all dichotomous items declared in main list of items. 
+{opt pr:iors(varlist [,opts])} is used to provide a list of items to estimate with priors. Only 2PLM and 3PLM items are supported.
+Both CP and CDM account for item parameter priors when computing standard errors.
+When * is typed for {it:varlist}, the priors specified in {it:opts} apply to all 2PLM and 3PLM items in the main item list.
 Note that modification of the model that is introduced with item parameter priors is neither accounted for in the reported log-likelihood 
 nor in the reported number of degrees of freedom of the model. 
 Therefore likelihood based statistical testing (comparing nested models with LR test, DIF analysis, item-fit statistics etc.) 
@@ -604,8 +606,9 @@ If this sub-option is skipped all discriminations are estimated without priors.
 If this sub-option is skipped all difficulties are estimated without priors.
 
 {pmore}
-{opt c:beta(#,#)} is used to set parameters ({it:alpha,beta}) of beta prior for pseudo-guessing parameter.
-If this sub-option is skipped all pseudo-guessing parameter are estimated without priors.
+{opt c:beta(#,#)} specifies the shape parameters ({it:alpha,beta}) of the beta prior for the pseudo-guessing parameter.
+Both must be greater than 1 so that the prior has a unique mode strictly between 0 and 1.
+If this sub-option is omitted, pseudo-guessing parameters are estimated without priors.
     
 {phang}
 {opt checkll} verifies whether a decrease in log-likelihood between EM iterations is due to moving Gauss-Hermite points.

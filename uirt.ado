@@ -2247,6 +2247,41 @@ mata:
 		return((t:-abs(t)):/2 :- ln1p(exp(-abs(t))))
 	}
 
+	// Add prior curvature once per free item parameter, across all groups.
+	// Use the same parameterisation and prior definitions as m_step().
+	void cp_add_prior_info(class ITEMS scalar Q, real scalar n_dist, real colvector n_par_i,
+		real colvector cns, real colvector free_idx, real matrix info)
+	{
+		pa=Q.get(Q.a_prior,.)
+		pb=Q.get(Q.b_prior,.)
+		pc=Q.get(Q.c_prior,.)
+		if(cols(pa)<2 & cols(pb)<2 & cols(pc)<2) return
+
+		model=Q.get(Q.m_curr,.)
+		penalty=J(rows(cns),1,0)
+		pos=n_dist
+		for(i=1;i<=Q.n;i++){
+			if(model[i]=="2plm" | model[i]=="3plm"){
+				if(cols(pa)==2 & !cns[pos+1]){
+					if(pa[i,2]<.) penalty[pos+1]=1/pa[i,2]^2
+				}
+				if(cols(pb)==2 & !cns[pos+2]){
+					if(pb[i,2]<.) penalty[pos+2]=1/pb[i,2]^2
+				}
+				if(model[i]=="3plm" & cols(pc)==2){
+					if(!cns[pos+3] & pc[i,2]<.){
+						c=Q.get(Q.pars,i)[3]
+						penalty[pos+3]=(pc[i,1]-1)/c^2 + (pc[i,2]-1)/(1-c)^2
+					}
+				}
+			}
+			pos=pos+n_par_i[i]
+		}
+		for(j=1;j<=rows(free_idx);j++){
+			info[j,j]=info[j,j]+penalty[free_idx[j]]
+		}
+	}
+
 	pointer colvector errors_CP(_Q, _G, pointer matrix point_Uigc, pointer matrix point_Fg){
 
 		class ITEMS scalar Q
@@ -2518,6 +2553,7 @@ mata:
 		// Invert only free parameters on the estimation scale, before PCM rescaling.
 		V = J(N_par,N_par,0)
 		if(N_free){
+			cp_add_prior_info(Q, 2*N_gr, n_par_i, cns, free_idx, long_obsdata_Score_crosspr)
 			V[free_idx,free_idx'] = invsym(long_obsdata_Score_crosspr)
 		}
 
@@ -7533,7 +7569,7 @@ mata:
 					}
 
 					if(cols(c_beta_prior)==2){
-						if(sum(c_beta_prior:>0)<2){
+						if(hasmissing(c_beta_prior) | min(c_beta_prior)<=1){
 							_error("both parameters of beta prior for the guessing parameter have to be greater than 1")
 						}
 						Q.put(Q.c_prior,viable_for_priors,J(rows(viable_for_priors),1,c_beta_prior))
