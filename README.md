@@ -172,6 +172,20 @@ uirt_chi2w *    // chi2W for all items
 
 ## Changelog
 
+### 2.4.0 (23 December 2026)
+
+- Corrected and sped up the calculation of standard errors using the cross-product method (`errors(cp)`),
+  particularly for large, sparse item banks.
+- Extended the cross-product method to account for item parameter priors in penalised estimation.
+- Made the sandwich estimator the default for CDM and CP when at least one item parameter is estimated with a prior.
+- Added the `sandwich`, `esandwich` and `nofallback` sub-options of `errors()`. By default, CDM switches
+  to the empirical sandwich estimator if the model-based covariance estimate fails the positive definiteness check.
+- Added `e(V_type)` and `e(N_priors)` to report the covariance estimator used and the number of item parameters
+  estimated with priors.
+- A single unrestricted PCM item is now fitted as 2PLM if dichotomous or GPCM if polytomous.
+- Fixed postestimation after dropping items with priors, corrected the handling of omitted arguments
+  and improved error reporting and restoration of estimation results.
+
 ### 2.3.1 (20 December 2026)
 
 - Sped up estimation and reduced memory use, particularly for large, sparse item banks with many fixed parameters.

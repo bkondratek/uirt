@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 2.3.1 2026.12.20}{...}
+{* *! version 2.4.0 2026.12.23}{...}
 {viewerjumpto "Syntax" "uirt##syntax"}{...}
 {viewerjumpto "Postestimation commands" "uirt##postestimation"}{...}
 {viewerjumpto "Description" "uirt##description"}{...}

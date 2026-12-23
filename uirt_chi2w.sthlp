@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 1.01 2022.11.13}{...}
+{* *! version 1.1 2026.12.22}{...}
 {viewerjumpto "Syntax" "uirt_chi2w##syntax"}{...}
 {viewerjumpto "Description" "uirt_chi2w##description"}{...}
 {viewerjumpto "Options" "uirt_chi2w##options"}{...}
