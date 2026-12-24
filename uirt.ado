@@ -1,6 +1,6 @@
 *uirt.ado
-*ver 2.3.1
-*2026.12.20
+*ver 2.4.0
+*2026.12.23
 *everythingthatcounts@gmail.com
 
 capture prog drop uirt
@@ -115,33 +115,33 @@ syntax [varlist] [if] [in] [, GRoup(str asis)  pcm(varlist) gpcm(varlist) GUEssi
 		m: check_matrices("`fix_imatrix'","`fix_cmatrix'","`fix_dmatrix'",.,`check_miss_fix', `check_a')
 
 *******************************************************
-		if(strlen("`errors'")==0){
-			local errors="cdm"
-			m: stored_V=J(0,0,.)
-		}
-		else{
-			if(lower("`errors'")=="cdm" | lower("`errors'")=="rem" | lower("`errors'")=="sem"| lower("`errors'")=="cp" | lower("`errors'")=="stored"){
-				if(lower("`errors'")=="cdm" | lower("`errors'")=="rem" | lower("`errors'")=="sem"| lower("`errors'")=="cp"){
-					local errors=lower("`errors'")
-					m: stored_V=J(0,0,.)
-				}
-				else{
-					if(lower("`errors'")=="stored" & `fix_V_greenlight'){
-						local errors=lower("`errors'")
-						m: stored_V=st_matrix("e(V)")
-						tempname stored_cns
-					}
-					else{
-						di as err "{p 0 2}errors(stored) require fix(prev) or fix(form()){p_end}"
-						exit 198
-					}
-				}
-			}
-			else{
-				di as err "{p 0 2}`errors' is not a valid errors() value;{p_end}"
-				di as err "{p 0 2}allowed values are: cdm | rem | sem | cp{p_end}"
+		local errors=lower(strtrim("`errors'"))
+		__errors_option `errors'
+		local errors "`s(method)'"
+		local covmethod "`s(covmethod)'"
+		local nofallback "`s(nofallback)'"
+		local err_options "`s(suboptions)'"
+		local err_note "`s(note)'"
+
+		if "`errors'"=="stored" {
+			if !`fix_V_greenlight' {
+				di as err "errors(stored) requires fix(prev) or fix(from(name))"
 				exit 198
 			}
+			m: stored_V=st_matrix("e(V)")
+			tempname stored_cns
+			// A stored covariance belongs to the original estimation model.
+			local covmethod "`e(V_type)'"
+			local n_priors=e(N_priors)
+		}
+		else {
+			m: stored_V=J(0,0,.)
+		}
+		if !inlist("`errors'","cdm","cp") & "`err_note'"!="" {
+			di "{p 0 2}Note: `err_note'{p_end}"
+		}
+		if "`errors'"=="sem" {
+			di as err "{p 0 2}Warning: supplemented EM is numerically unstable. Consider using errors(cdm).{p_end}"
 		}
 
 *************************************************
@@ -1077,7 +1077,28 @@ syntax [varlist] [if] [in] [, GRoup(str asis)  pcm(varlist) gpcm(varlist) GUEssi
 
 		m: uirt( "`touse'", "`items'", "`group'", `reference', `estimate_dist', `upd_quad_betw_em', "`errors'",stored_V, pcmlist, gpcmlist, guesslist, `guessing_attempts',`guessing_lrcrit', diflist,`add_theta', eap_names, "`theta_suffix'", `theta_nip', theta_scale, theta_notes, "`savingname'", "`fix_imatrix'", "`init_imatrix'", "`fix_cmatrix'", "`init_dmatrix'", "`fix_dmatrix'", `icc_cleargraphs',`icc_obs', icclist, chi2wlist, chi2w_control, sx2list, sx2_control,`trace',`nip',`nit', `ninrf', `pv', "`pvreg'", `crit_ll', `crit_par', `icc_bins', `icc_pvbin', "`icc_format'",st_local("icc_tw"),icc_colours, icc_prefix_suffix, "`dif_format'",st_local("dif_tw"),dif_colours,`dif_cleargraphs', a_normal_prior, b_normal_prior, c_beta_prior, priorslist,esflist, `esf_bins', "`esf_format'",st_local("esf_tw"),esf_colour, esf_prefix_suffix, `esf_cleargraphs',`esf_obs', `esf_mode', inflist,`inf_mode', st_local("inf_tw"), `inf_ifgr', `check_a', "`checkll'"!="" )
 
+		ereturn local V_type "`covused'"
+		ereturn scalar N_priors=`n_priors'
+
+		if inlist("`errors'","cdm","cp") & "`err_options'"!="" {
+			if `n_priors'==0 {
+				local err_note "No free parameter has an active prior. Ignoring `err_options' in errors()."
+			}
+			if "`err_note'"!="" di "{p 0 2}Note: `err_note'{p_end}"
+		}
+
 		m: stata("ereturn local cmdline "+char(34)+eret_cmdline+char(34))
+		// Replay explicit priors only for items retained in the fitted model.
+		if "`priors_list'"!="" {
+			local fitted_items "`e(depvar)'"
+			local kept : list priors_list & fitted_items
+			if "`kept'"=="" {
+				m: eret_priorstrip=""
+			}
+			else {
+				m: eret_priorstrip=subinstr(eret_priorstrip,"priors(`priors_list',","priors(`kept',",1)
+			}
+		}
 		m: eret_cmdstrip=strtrim("uirt `e(depvar)' "+eret_if+" "+eret_in+","+etet_grstrip+" nip(`nip') ninrf(`ninrf') crit_par(`crit_par') crit_ll(`crit_ll') `anegative' "+eret_priorstrip+" `checkll'")
 		m: stata("ereturn local cmdstrip "+char(34)+eret_cmdstrip+char(34))
 
@@ -1104,6 +1125,67 @@ syntax [varlist] [if] [in] [, GRoup(str asis)  pcm(varlist) gpcm(varlist) GUEssi
 end
 
 // PROGRAMS TO HANDLE OPTIONS
+cap program drop __errors_option
+program define __errors_option, sclass
+syntax [anything(name=method)] [, *]
+	local method=strtrim("`method'")
+	if wordcount("`method'")>1 {
+		di as err "separate the method and suboptions with a comma, for example errors(cp, sandwich)"
+		exit 198
+	}
+	// Stata syntax treats nosandwich as a negation of sandwich and can
+	// silently discard it. Resolve the four flags explicitly instead.
+	foreach opt of local options {
+		if "`opt'"==substr("sandwich",1,strlen("`opt'")) local flag sandwich
+		else if strlen("`opt'")>=2 & "`opt'"==substr("esandwich",1,strlen("`opt'")) local flag esandwich
+		else if inlist("`opt'","nosandwich","nofallback") local flag "`opt'"
+		else {
+			di as err "invalid errors() suboption `opt'. Choose sandwich, esandwich or nofallback."
+			exit 198
+		}
+		if "``flag''"!="" {
+			di as err "`flag' specified more than once in errors()"
+			exit 198
+		}
+		local `flag' "`flag'"
+	}
+	if "`method'"=="" local method cdm
+	if !inlist("`method'","cp","cdm","rem","sem","stored") {
+		di as err "invalid errors() method `method'. Choose cp, cdm, rem or sem."
+		exit 198
+	}
+	if ("`sandwich'"!="") + ("`esandwich'"!="") + ("`nosandwich'"!="") > 1 {
+		di as err "specify only one of sandwich, esandwich or nosandwich in errors()"
+		exit 198
+	}
+
+	local options=strtrim("`sandwich'`esandwich'`nosandwich' `nofallback'")
+	local options=subinstr("`options'"," "," and ",.)
+	local covmethod "`method'"
+	if inlist("`method'","cp","cdm") {
+		// The final free parameters determine whether a sandwich applies.
+		if "`nosandwich'"=="" local covmethod "`method'-s"
+		if "`esandwich'"!="" {
+			if "`method'"=="cdm" local covmethod cdm-e
+			else local note "With CP, esandwich and sandwich are equivalent. Using sandwich."
+		}
+		if "`nofallback'"!="" & "`covmethod'"!="cdm-s" {
+			local note=strtrim("`note' Ignoring nofallback. Only the model-based CDM sandwich allows fallback.")
+			local nofallback
+		}
+	}
+	else if "`options'"!="" {
+		if "`method'"=="stored" local note "Reusing the stored covariance. Ignoring `options' in errors()."
+		else local note "Sandwich options apply only to CP and CDM. Ignoring `options' in errors()."
+		local nofallback
+	}
+	sreturn local method "`method'"
+	sreturn local covmethod "`covmethod'"
+	sreturn local nofallback "`nofallback'"
+	sreturn local suboptions "`options'"
+	sreturn local note "`note'"
+end
+
 cap program drop __priors_option
 program define __priors_option, sclass
 syntax varlist [, Anormal(numlist max=2 min=2) Bnormal(numlist max=2 min=2) Cbeta(numlist max=2 min=2)]
@@ -1825,13 +1907,23 @@ mata:
 		G	= GROUPS()
 		class QUADRATURE scalar rules
 
+		// Decide once, before dropping items. Matrix stripes can supply or override models.
+		convert_pcm = (rows(pcmlist)==1 & group=="." & check_a & rows(priorslist)==0 &
+			fiximatrix=="" & catimatrix=="" & fixdmatrix=="" & initimatrix=="" & initdmatrix=="" & errors!="stored")
+
 		iflogist_del=1
 		while(iflogist_del==1){
 
 			G	= return_group_item_info(Q,catimatrix,touse,group,ref)
 			G.quadrature = &rules
 
-			cats_and_models(Q,guesslist,pcmlist,gpcmlist)
+			if(convert_pcm){
+				// The usual GPCM path assigns dichotomous items to 2PLM.
+				cats_and_models(Q,guesslist,J(0,1,""),(gpcmlist \ pcmlist))
+			}
+			else{
+				cats_and_models(Q,guesslist,pcmlist,gpcmlist)
+			}
 
 			if(rows(priorslist)){
 				add_priors(selectQ(Q,priorslist), a_normal_prior, b_normal_prior, c_beta_prior, check_a)
@@ -1886,6 +1978,13 @@ mata:
 
 		}
 
+		if(convert_pcm){
+			pcm_model = select(Q.get(Q.m_asked,.),Q.get(Q.names,.):==pcmlist[1])
+			if(rows(pcm_model)){
+				display("Note: "+pcmlist[1]+" is the only PCM item. With no other PCM item to share its discrimination, it will be fitted as "+strupper(pcm_model[1])+".")
+			}
+		}
+
 		if(sum(Q.get(Q.warning_cats,.))){
 			warn_items=""
 			for(i=1;i<=Q.n;i++){
@@ -1931,15 +2030,24 @@ mata:
 		else df_m = 2*G.n - sum(G.get(G.cns,.)) + sum(Q.get(Q.n_par,.)) - sum(Q.get(Q.n_fix,.))
 
 // ERRORS
+		covused=st_local("covmethod")
+		if(errors!="stored" & errors!="."){
+			// Count each penalised free parameter once, before PCM rescaling.
+			cns=create_long_vector(Q,G,"cns")
+			free_idx=select(1::rows(cns),cns:==0)
+			penalty=prior_information(Q,2*G.n,Q.get(Q.n_par,.),cns,free_idx)
+			st_local("n_priors",strtrim(strofreal(sum(penalty:>0),"%18.0f")))
+			if(!rows(penalty)) covused=errors
+		}
 		if(errors!="."){
 			if(errors=="sem" | errors=="rem" |  errors=="cdm" ){
 				perturbation = crit_par*10
-				errors_DM_results		= errors_DM(Q, G, errors, perturbation, long_EMhistory_matrix, point_Uigc, point_Fg, N_iter_NRF, crit_par)
+				errors_DM_results		= errors_DM(Q, G, errors, perturbation, long_EMhistory_matrix, point_Uigc, point_Fg, N_iter_NRF, crit_par, free_idx, penalty, covused, st_local("nofallback")!="")
 				V						= *errors_DM_results[1]
 				eret_Cns				= *errors_DM_results[2]
 			}
 			if(errors=="cp"){
-				errors_CP_results		=	errors_CP(Q, G, point_Uigc, point_Fg)
+				errors_CP_results		=	errors_CP(Q, G, point_Uigc, point_Fg, free_idx, penalty, covused)
 				V						= *errors_CP_results[1]
 				eret_Cns				= *errors_CP_results[2]
 			}
@@ -2220,6 +2328,7 @@ mata:
 
 
 // ereturn posting
+	st_local("covused",covused)
 
 	stata("ereturn clear")
 
@@ -2297,21 +2406,89 @@ mata:
 
 
 // FUNCTIONS BELOW
-	pointer colvector errors_CP(_Q, _G, pointer matrix point_Uigc, pointer matrix point_Fg){
+	// Batch log likelihood terms over observed pattern subsets. At most
+	// 64 indicator columns are live, even for a sparse bank of thousands.
+	void cp_log_terms(real matrix logL, real matrix mask, real matrix terms, real scalar buf,
+		real scalar n, real scalar width, real colvector ix, real rowvector lp){
+		if(!buf){
+			mask=J(n,width,0)
+			terms=J(width,cols(lp),0)
+		}
+		buf++
+		terms[buf,.]=lp
+		mask[ix,buf]=J(rows(ix),1,1)
+		if(buf==width){
+			if(rows(logL)) logL=logL+mask*terms
+			else logL=mask*terms
+			buf=0
+		}
+	}
 
-		class ITEMS scalar Q
-		Q=_Q
-		class GROUPS scalar G
-		G=_G
+	// Log of a logistic probability, including the far negative tail.
+	real rowvector cp_logit_logp(real rowvector t){
+		return((t:-abs(t)):/2 :- ln1p(exp(-abs(t))))
+	}
 
-		N_gr	= G.n
-		I		= Q.n
+	// Prior curvature once per free item parameter, across all groups.
+	// Use the same parameterisation and prior definitions as m_step().
+	real colvector prior_information(class ITEMS scalar Q, real scalar n_dist, real colvector n_par_i,
+		real colvector cns, real colvector free_idx)
+	{
+		pa=Q.get(Q.a_prior,.)
+		pb=Q.get(Q.b_prior,.)
+		pc=Q.get(Q.c_prior,.)
+		if(cols(pa)<2 & cols(pb)<2 & cols(pc)<2) return(J(0,1,.))
 
-		cns = create_long_vector(Q,G,"cns")
-		N_par = rows(cns)
-		free_idx = select(1::N_par, cns:==0)
-		N_free = rows(free_idx)
+		model=Q.get(Q.m_curr,.)
+		penalty=J(rows(cns),1,0)
+		pos=n_dist
+		for(i=1;i<=Q.n;i++){
+			if(model[i]=="2plm" | model[i]=="3plm"){
+				if(cols(pa)==2 & !cns[pos+1]){
+					if(pa[i,2]<.) penalty[pos+1]=1/pa[i,2]^2
+				}
+				if(cols(pb)==2 & !cns[pos+2]){
+					if(pb[i,2]<.) penalty[pos+2]=1/pb[i,2]^2
+				}
+				if(model[i]=="3plm" & cols(pc)==2){
+					if(!cns[pos+3] & pc[i,2]<.){
+						c=Q.get(Q.pars,i)[3]
+						penalty[pos+3]=(pc[i,1]-1)/c^2 + (pc[i,2]-1)/(1-c)^2
+					}
+				}
+			}
+			pos=pos+n_par_i[i]
+		}
+		if(!any(penalty)) return(J(0,1,.))
+		return(penalty[free_idx])
+	}
 
+	// All columns must come from the original symmetric covariance.
+	real matrix sandwich_prior(real matrix V, real colvector penalty){
+		ix=selectindex(penalty:>0)
+		W=V[.,ix]:*sqrt(penalty[ix])'
+		return(V-W*W')
+	}
+
+	// Given positive definite V, V-VPV is positive definite iff this
+	// smaller matrix is. Test the full block, including cross-covariances.
+	real scalar cdm_sandwich_ok(real matrix V, real colvector penalty){
+		ix=selectindex(penalty:>0)
+		if(hasmissing(V) | hasmissing(penalty)) return(0)
+		if(hasmissing(cholesky(V))) return(0)
+		w=sqrt(penalty[ix])
+		K=I(rows(ix))-(V[ix,ix']:*w):*w'
+		// Avoid taking a difference at the numerical singularity.
+		return(!hasmissing(cholesky(K-1e-12*I(rows(ix)))))
+	}
+
+	// Response information on free coordinates, without any prior term.
+	real matrix score_crossproduct(class ITEMS scalar Q, class GROUPS scalar G,
+		pointer matrix point_Uigc, pointer matrix point_Fg, real colvector free_idx){
+		N_gr=G.n
+		I=Q.n
+		N_par=2*N_gr+sum(Q.get(Q.n_par,.))
+		N_free=rows(free_idx)
 		long_obsdata_Score_crosspr = J(N_free,N_free,0)
 
 		class ITEMS scalar Qg
@@ -2339,207 +2516,250 @@ mata:
 			// Fixed items still contribute to the posterior.
 			itemselectrange_g=select((1::I),item_in_group[.,g])
 
-			Qg=cloneQ(selectQ(Q,itemselectrange_g))
+			// Use a private group for the centre-node likelihood. Items are read only.
+			Qg=selectQ(Q,itemselectrange_g)
 			Gg=cloneG(selectG(G,g))
-
+			grid=Gg.get_quad_GH(195)
+			x=*grid[1]
+			// A centre-node likelihood bounds the denominator from below.
+			// Each omitted node has posterior mass below exp(-55) for every
+			// pattern, even if its conditional response probability were one.
+			// Keep the full rule if the bound is unavailable.
+			weights=*grid[2]
+			mid=(cols(x)+1)/2
+			Gg.put(Gg.X_k,.,x[mid])
+			Gg.put(Gg.A_k,.,weights[mid])
+			centre=eE_step(Qg,Gg,point_Uigc[.,g])
+			if(!hasmissing(centre) & min(centre)>0){
+				use=selectindex(ln(weights):>=ln(min(centre))-55)
+				x=x[use]
+				weights=weights[use]
+			}
+			n=rows(Fg)
+			K=cols(x)
 			DIST_g=Gg.get(Gg.pars,.)
-			Cns_DIST_g=Gg.get(Gg.cns,.)
+			free_dist=selectindex(Gg.get(Gg.cns,.)':==0)
+			ng=rows(free_dist)
 
-			quad_GH_g	= Gg.get_quad_GH(195)
-			Gg.put(Gg.X_k,.,*quad_GH_g[1])
-			Gg.put(Gg.A_k,.,*quad_GH_g[2])
-
-			PXk_Uj = eE_step(Qg, Gg, point_Uigc[.,g])
-			PXk_Uj = PXk_Uj :/ rowsum(PXk_Uj)
-			theta =  rowsum(PXk_Uj :* Gg.get(Gg.X_k,.))
-
-			crossme_g = J(rows(theta),rows(free_g),0)
-			range_start = 1
-			if(Cns_DIST_g[1]==0){
-				crossme_g[.,range_start] = (theta:-DIST_g[1]):/DIST_g[2]^2
-				range_start++
+			// For a step model, log P(y|x) = log P(0|x) + a*y*x + const(y).
+			// Accumulate the common term just once for fully observed items.
+			offset=ln(weights)
+			total=J(n,1,0)
+			logL=J(0,0,.)
+			buf=0
+			mask=terms=J(0,0,.)
+			width=min((64,sum(Qg.get(Qg.n_cat,.))))
+			step=J(rows(free_g),1,1)
+			D=J(K,rows(free_g),0)
+			if(ng){
+				z=(x':-DIST_g[1]):/DIST_g[2]
+				D[.,1..ng]=(z,z:^2:-1)[.,free_dist']:/DIST_g[2]
 			}
-			if(Cns_DIST_g[2]==0){
-				crossme_g[.,range_start] = ( (theta:-DIST_g[1]):*(theta:-DIST_g[1]):-DIST_g[2]^2 ):/DIST_g[2]^3
-				range_start++
-			}
-
-			I_g=Qg.n
-			for(i=1;i<=I_g;i++){
-
-				if(Qg.get(Qg.n_cns,i)<Qg.get(Qg.n_par,i)){
-					cns_i=Qg.get(Qg.cns,i)
-					free_i=selectindex(cns_i':==0)
-
-					//2plm
-					if(Qg.get(Qg.m_curr,i)=="2plm"){
-
-						pars_i=Qg.get(Qg.pars,i)
-						model_i=("2plm","2")
-
-						a = pars_i[1]
-						b = pars_i[2]
-
-						X_b =(theta :-b)
-						Pij = f_Pitem_theta_01(pars_i,model_i,theta)
-
-						X1=J(rows(theta),1,0)
-						X2=J(rows(theta),1,0)
-						for(c=1;c<=2;c++){
-							ord_c			=		*(*point_Uigc[i,g])[c]
-							if(cns_i[1]==0){
-								X1[ord_c]		=		( ( (c-1) :- Pij[ord_c] ) :* X_b[ord_c] )
-							}
-							if(cns_i[2]==0){
-								X2[ord_c]		=		( ( (c-1) :- Pij[ord_c] ) :* (-a) )
-							}
-						}
-
-						Score_ij = X1,X2
+			// Store node scores only for free coordinates. Category-specific
+			// scores are needed for 3PLM and GRM only.
+			special=J(Qg.n,1,NULL)
+			pcm_only=1
+			first=ng+1
+			for(i=1;i<=Qg.n;i++){
+				m=Qg.get(Qg.m_curr,i)
+				p=Qg.get(Qg.pars,i)
+				a=p[1]
+				if(m!="pcm" | a!=1) pcm_only=0
+				C=Qg.get(Qg.n_cat,i)
+				r=selectindex(Qg.get(Qg.cns,i)':==0)
+				d=rows(r)
+				obs=*point_Uigc[i,g]
+				if(m=="grm" | m=="3plm"){
+					if(d){
+						step[first..first+d-1]=J(d,1,0)
+						special[i]=return_pointer(J(C,1,NULL))
 					}
-
-					//3plm
-					if(Qg.get(Qg.m_curr,i)=="3plm"){
-
-						pars_i=Qg.get(Qg.pars,i)
-						model_i=("3plm","2")
-
-						a = pars_i[1]
-						b = pars_i[2]
-						ccc = pars_i[3]
-
-						X_b =(theta :- b)
-						Pij = f_Pitem_theta_01(pars_i,model_i, theta)
-						V = (Pij:-ccc) :/ (Pij :* (1-ccc))
-
-						X1=J(rows(theta),1,0)
-						X2=J(rows(theta),1,0)
-						X3=J(rows(theta),1,0)
-						for(c=1;c<=2;c++){
-							ord_c			=		*(*point_Uigc[i,g])[c]
-							if(cns_i[1]==0){
-								X1[ord_c]		=		( ( (c-1) :- Pij[ord_c] ) :* X_b[ord_c]  :* V[ord_c] )
+					for(c=1;c<=C;c++){
+						ix=*obs[c]
+						if(!rows(ix)) continue
+						if(m=="3plm"){
+							t=x:-p[2]
+							L=invlogit(a:*t)
+							P=p[3]:+(1-p[3]):*L
+							if(c==1){
+								lp=ln(1-p[3]):+cp_logit_logp(-a:*t)
+								if(d) B=(-L \ a:*L \ J(1,K,-1/(1-p[3])))
 							}
-							if(cns_i[2]==0){
-								X2[ord_c]		=		( ( (c-1) :- Pij[ord_c] ) :* (-a) :* V[ord_c] )
+							else{
+								lp=ln(P)
+								if(d){
+									v=L:*(1:-P):/P
+									B=(v \ -a:*v \ (1:-L):/P)
+								}
 							}
-							if(cns_i[3]==0){
-								X3[ord_c]		=		( ( (c-1) :- Pij[ord_c] ) :* (1/(1-ccc))) :/ Pij[ord_c]
-							}
+							if(d) B[1,.]=B[1,.]:*t
 						}
-
-						Score_ij = X1,X2,X3
-					}
-
-					//grm
-					if(Qg.get(Qg.m_curr,i)=="grm"){
-
-						n_cat=Qg.get(Qg.n_cat,i)
-						pars_i=Qg.get(Qg.pars,i)
-						model_i=("grm",strofreal(Qg.get(Qg.n_cat,i)))
-
-						Pij_0c						=	f_Pitem_theta_0c(pars_i,model_i,theta)
-
-						Pij_0c_star					=	J(rows(theta),n_cat+1,.)
-						Pij_0c_star[.,1]			=	J(rows(theta),1,1)
-						Pij_0c_star[.,n_cat+1]		=	J(rows(theta),1,0)
-
-						grm_parameters = J(n_cat-1,1,pars_i[1]) , pars_i[2..n_cat]'
-						dummy_2plm_model=("2plm","2")
-						for(c=2;c<=n_cat;c++){
-							Pij_0c_star[.,c]		=	f_Pitem_theta_01(grm_parameters[c-1,.],dummy_2plm_model,theta)
-						}
-
-						P_starxQ_star				=	Pij_0c_star :* (1 :- Pij_0c_star)
-
-						X_b_star					=	J(rows(theta),n_cat+1,.)
-						X_b_star[.,1]					=	J(rows(theta),1,0)
-						X_b_star[.,n_cat+1]			=	J(rows(theta),1,0)
-						for(c=2;c<=n_cat;c++){
-							X_b_star[.,c]			=	theta :- grm_parameters[c-1,2]
-						}
-
-						X_b_starxP_starxQ_star		=	X_b_star :* P_starxQ_star
-
-						a							=	pars_i[1]
-
-						Score_ij	= J(rows(theta),n_cat,0)
-						for(c=1;c<=n_cat;c++){
-							ord_c								=	*(*point_Uigc[i,g])[c]
-							if(c<n_cat){
-								Score_ij[ord_c,1+c] 			=	(a) :* ( P_starxQ_star[ord_c,c+1] :* ( 1 :/Pij_0c[ord_c,c]) )
-							}
+						else{
+							// Factor the difference of adjacent cumulative logits
+							// to avoid division by a rounded zero in either tail.
+							lp=J(1,K,0)
+							if(d) B=J(C,K,0)
 							if(c>1){
-								Score_ij[ord_c,1+c-1] 			=	(-a) :* ( P_starxQ_star[ord_c,c] :* ( 1 :/Pij_0c[ord_c,c]) )
+								t=x:-p[c]
+								lp=lp:+cp_logit_logp(a:*t)
+								if(d) B[c,.]=-a:*invlogit(-a:*t)
 							}
-							Score_ij[ord_c,1]					=	( 1 :/ Pij_0c[ord_c,c] ) :* (X_b_starxP_starxQ_star[ord_c,c] :- X_b_starxP_starxQ_star[ord_c,c+1])
+							if(c<C){
+								t=x:-p[c+1]
+								lp=lp:+cp_logit_logp(-a:*t)
+								if(d) B[c+1,.]=a:*invlogit(a:*t)
+							}
+							if(c>1 & c<C){
+								gap=a*(p[c+1]-p[c])
+								lp=lp:+ln(-expm1(-gap))
+								if(d){
+									v=a*exp(-gap)/(-expm1(-gap))
+									B[c,.]=B[c,.]:-v
+									B[c+1,.]=B[c+1,.]:+v
+								}
+							}
+							if(d){
+								if(c>1) B[1,.]=-(x:-p[c]):*B[c,.]:/a
+								if(c<C) B[1,.]=B[1,.] :-(x:-p[c+1]):*B[c+1,.]:/a
+							}
+						}
+						cp_log_terms(logL,mask,terms,buf,n,width,ix,lp)
+						if(d) (*special[i])[c]=return_pointer(B[r,.]')
+					}
+				}
+				else{
+					if(C==2){
+						t=x:-p[2]
+						lp=cp_logit_logp(-a:*t)
+						if(d){
+							P=invlogit(a:*t)
+							B=(-t:*P \ a:*P)
 						}
 					}
-
-					//gpcm|pcm
-					if(Qg.get(Qg.m_curr,i)=="gpcm" | Qg.get(Qg.m_curr,i)=="pcm" ){
-
-						n_cat=Qg.get(Qg.n_cat,i)
-						pars_i=Qg.get(Qg.pars,i)
-						model_i=("gpcm",strofreal(Qg.get(Qg.n_cat,i)))
-
-						Pij_0c	=	f_Pitem_theta_0c(pars_i,model_i,theta)
-
-						a=pars_i[1]
-						b_1tomax=pars_i[2..n_cat]
-
-						Zc_1toc=J(rows(theta),n_cat-1,.)
-						for(c=1;c<=n_cat-1;c++){
-							Zc_1toc[.,c] = a :* ( c :* theta :- sum(b_1tomax[1..c]) )
-						}
-						Sum_Pc_ctomax=J(rows(theta),n_cat-1,0)
-						for(c=1;c<=n_cat-1;c++){
-							for(cc=c+1;cc<=n_cat;cc++){
-								Sum_Pc_ctomax[.,c]=Sum_Pc_ctomax[.,c] :+ Pij_0c[.,cc]
-							}
-						}
-						Sum_PcZc_1tomax=J(rows(theta),1,0)
-						for(c=1;c<=n_cat-1;c++){
-							Sum_PcZc_1tomax=Sum_PcZc_1tomax :+ ( Pij_0c[.,c+1] :* Zc_1toc[.,c])
-						}
-
-						Score_ij	= J(rows(theta),n_cat,0)
-						for(c=1;c<=n_cat-1;c++){
-							for(cat=1;cat<=c;cat++){
-								ord_cat				=	*(*point_Uigc[i,g])[cat]
-								Score_ij[ord_cat,c+1] =	Score_ij[ord_cat,c+1] :+ Sum_Pc_ctomax[ord_cat,c]
-							}
-							for(cat=c+1;cat<=n_cat;cat++){
-								ord_cat				=	*(*point_Uigc[i,g])[cat]
-								Score_ij[ord_cat,c+1] =	Score_ij[ord_cat,c+1] :- ( 1 :- Sum_Pc_ctomax[ord_cat,c] )
-							}
-							Score_ij[.,c+1]			= 	a :* Score_ij[.,c+1]
-						}
-						if(Qg.get(Qg.m_curr,i)=="gpcm"){
-							ord_1						=	*(*point_Uigc[i,g])[1]
-							Score_ij[ord_1,1]			= 	Score_ij[ord_1,1] :- Sum_PcZc_1tomax[ord_1]
-							for(cat=2;cat<=n_cat;cat++){
-								ord_cat					=	*(*point_Uigc[i,g])[cat]
-								Score_ij[ord_cat,1]		= 	Score_ij[ord_cat,1] :+ (Zc_1toc[ord_cat,cat-1] :- Sum_PcZc_1tomax[ord_cat])
-							}
-							Score_ij[.,1]				= 	(1/a) :* Score_ij[.,1]
+					else{
+						h=runningsum(p[2..C]')
+						T=(1::C-1)*x :- h
+						Z=a:*T
+						shift=colmax(J(1,K,0)\Z)
+						P=exp(Z:-shift)
+						den=exp(-shift):+colsum(P)
+						lp=-shift:-ln(den)
+						if(d){
+							P=P:/den
+							B=J(C,K,0)
+							B[1,.]=-colsum(P:*T)
+							B[C,.]=a:*P[C-1,.]
+							for(c=C-1;c>=2;c--) B[c,.]=B[c+1,.]:+a:*P[c-1,.]
 						}
 					}
+					if(d) D[.,first..first+d-1]=B[r,.]'
+					count=rows(*obs[1])
+					for(c=2;c<=C;c++){
+						ix=*obs[c]
+						count=count+rows(ix)
+						if(rows(ix)) total[ix]=total[ix]:+a*(c-1)
+					}
+					if(count==n) offset=offset:+lp
+					else{
+						ix=J(count,1,.)
+						k=0
+						for(c=1;c<=C;c++){
+							nc=rows(*obs[c])
+							if(nc) ix[k+1..k+nc]=*obs[c]
+							k=k+nc
+						}
+						cp_log_terms(logL,mask,terms,buf,n,width,ix,lp)
+					}
+				}
+				first=first+d
+			}
 
-					range_stop = range_start+rows(free_i)-1
-					crossme_g[.,range_start..range_stop] = Score_ij[.,free_i']
-					range_start = range_stop+1
+			// Complete PCM patterns sharing a total have the same posterior.
+			compress=(!buf & !rows(logL) & pcm_only & max(total)<n)
+			if(compress){
+				index=total:+1
+				total=0::max(total)
+			}
+			W=total*x :+ offset
+			if(buf) W=W+mask[.,1..buf]*terms[1..buf,.]
+			if(rows(logL)) W=W+logL
+			mask=J(0,0,.)
+			logL=J(0,0,.)
+			W=exp(W:-rowmax(W))
+			W=W:/rowsum(W)
+			// Average conditional scores before taking the outer product.
+			// D holds group scores and the response-zero part of the step
+			// scores. Their remaining terms are affine in x, so use E[x|y].
+			if(all(step)) crossme_g=W*D
+			else{
+				crossme_g=J(n,rows(free_g),0)
+				if(any(step)){
+					active=selectindex(step)
+					crossme_g[.,active']=W*D[.,active']
 				}
 			}
+			if(any(step) | compress) mu=W*x'
+			if(compress){
+				crossme_g=crossme_g[index,.]
+				mu=mu[index]
+			}
+			first=ng+1
+			for(i=1;i<=Qg.n;i++){
+				if(Qg.get(Qg.n_cns,i)==Qg.get(Qg.n_par,i)) continue
+				r=selectindex(Qg.get(Qg.cns,i)':==0)
+				last=first+rows(r)-1
+				obs=*point_Uigc[i,g]
+				p=Qg.get(Qg.pars,i)
+				count=0
+				for(c=1;c<=length(obs);c++){
+					ix=*obs[c]
+					if(!rows(ix)) continue
+					count=count+rows(ix)
+					if(special[i]!=NULL){
+						crossme_g[ix,first..last]=W[ix,.]*(*(*special[i])[c])
+					}
+					else if(c>1){
+						for(j=1;j<=rows(r);j++){
+							col=first+j-1
+							if(r[j]==1) crossme_g[ix,col]=crossme_g[ix,col]:+(c-1):*mu[ix]:-sum(p[2..c])
+							else if(r[j]<=c) crossme_g[ix,col]=crossme_g[ix,col]:-p[1]
+						}
+					}
+				}
+				if(count<n & special[i]==NULL){
+					miss=J(n,1,1)
+					for(c=1;c<=length(obs);c++){
+						if(rows(*obs[c])) miss[*obs[c]]=J(rows(*obs[c]),1,0)
+					}
+					crossme_g[selectindex(miss),first..last]=J(n-count,rows(r),0)
+				}
+				first=last+1
+			}
+			W=J(0,0,.)
+
 
 			// Fg is the frequency of each distinct response pattern.
 			long_obsdata_Score_crosspr[free_g,free_g'] = long_obsdata_Score_crosspr[free_g,free_g'] :+ cross(crossme_g,Fg,crossme_g)
 		}
 
-		// Invert only free parameters on the estimation scale, before PCM rescaling.
-		V = J(N_par,N_par,0)
-		if(N_free){
-			V[free_idx,free_idx'] = invsym(long_obsdata_Score_crosspr)
+		return(long_obsdata_Score_crosspr)
+	}
+
+	pointer colvector errors_CP(_Q, _G, pointer matrix point_Uigc, pointer matrix point_Fg,
+		real colvector free_idx, real colvector p, string scalar used){
+		class ITEMS scalar Q
+		Q=_Q
+		class GROUPS scalar G
+		G=_G
+
+		N_par=2*G.n+sum(Q.get(Q.n_par,.))
+		V=J(N_par,N_par,0)
+		if(rows(free_idx)){
+			info=score_crossproduct(Q,G,point_Uigc,point_Fg,free_idx)
+			for(j=1;j<=rows(p);j++) info[j,j]=info[j,j]+p[j]
+			V_free=invsym(info)
+			if(used=="cp-s") V_free=sandwich_prior(V_free,p)
+			V[free_idx,free_idx']=V_free
 		}
 
 		// rescaling if pcm
@@ -2607,7 +2827,8 @@ mata:
 		return(X_k_upd_quad)
 	}
 
-	pointer colvector errors_DM(_Q, _G, string scalar errors, real scalar perturbation, real matrix long_EMhistory_matrix, pointer matrix point_Uigc, pointer matrix point_Fg, real scalar N_iter_NRF, real scalar crit_par){
+	pointer colvector errors_DM(_Q, _G, string scalar errors, real scalar perturbation, real matrix long_EMhistory_matrix, pointer matrix point_Uigc, pointer matrix point_Fg, real scalar N_iter_NRF, real scalar crit_par,
+		real colvector free_idx, real colvector p, string scalar used, real scalar nofallback){
 
 		class ITEMS scalar Q
 		Q=_Q
@@ -2621,7 +2842,6 @@ mata:
 		N_par=rows(long_final_estimates)
 
 		// compute Fisher information
-		free_idx = select(1::N_par, create_long_vector(Q,G,"cns"):==0)
 		N_free = rows(free_idx)
 		Fisher_free = J(N_free,N_free,0)
 
@@ -2886,7 +3106,21 @@ mata:
 				DM_free = long_DM_marix[free_idx,free_idx']
 			}
 			V_free = invsym(Fisher_free) * luinv(I(N_free) - DM_free)
-			V[free_idx,free_idx'] = (makesymmetric(V_free):+makesymmetric(V_free')):/2
+			V_free = (makesymmetric(V_free):+makesymmetric(V_free')):/2
+			if(used=="cdm-s"){
+				if(cdm_sandwich_ok(V_free,p)) V_free=sandwich_prior(V_free,p)
+				else{
+					if(nofallback) _error("CDM sandwich failed the positive definiteness check. Remove nofallback or use errors(cdm, es).")
+					display("{err}Warning: the CDM sandwich failed the positive definiteness check. Using the empirical sandwich for the full covariance matrix.")
+					used="cdm-e"
+				}
+			}
+			if(used=="cdm-e"){
+				B=score_crossproduct(Q,G,point_Uigc,point_Fg,free_idx)
+				V_free=V_free*B*V_free
+				V_free=(makesymmetric(V_free):+makesymmetric(V_free')):/2
+			}
+			V[free_idx,free_idx']=V_free
 		}
 
 		// rescaling if pcm
@@ -8062,6 +8296,11 @@ mata:
 			class ITEMS scalar Q
 			Q=_Q
 
+			// A repeated initialisation can drop every item named in priors().
+			if(!Q.n){
+				display("Note: All items named in priors() were dropped. No priors will be applied.")
+				return
+			}
 			viable_for_priors= select((1::Q.n),strpos(Q.get(Q.m_curr,.),"plm"))
 
 			if(rows(viable_for_priors)){
@@ -8086,7 +8325,7 @@ mata:
 					}
 
 					if(cols(c_beta_prior)==2){
-						if(sum(c_beta_prior:>0)<2){
+						if(hasmissing(c_beta_prior) | min(c_beta_prior)<=1){
 							_error("both parameters of beta prior for the guessing parameter have to be greater than 1")
 						}
 						Q.put(Q.c_prior,viable_for_priors,J(rows(viable_for_priors),1,c_beta_prior))
@@ -8095,7 +8334,7 @@ mata:
 
 
 			}
-			else{
+			else if(!all(Q.get(Q.init_fail,.):>0)){
 				stata("di in red "+char(34)+"{p 0 2}Warning: priors are implemented only for 2plm and 3plm items and there are no such items in varlist of priors() option; priors will not be used{p_end}"+char(34))
 			}
 

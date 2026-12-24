@@ -1,6 +1,6 @@
 *uirt_chi2w.ado 
-*ver 1.0
-*2021.03.07
+*ver 1.1
+*2026.12.22
 *everythingthatcounts@gmail.com
 
 cap m: mata drop  _display_matrix_as_table()
@@ -15,7 +15,9 @@ syntax [varlist] [, bins(numlist integer max=1 >=1) NPQmin(numlist max=1 >0) NPQ
 	}
 	else{
 	
-		local postest="chi2w(`0')"
+		local args `"`0'"'
+		if inlist(substr(strtrim(`"`args'"'),1,1),"",",") local args `"*`args'"'
+		local postest `"chi2w(`args')"'
 		
 		unab allvars: *
 		if("`allvars'"=="`varlist'"){
@@ -37,10 +39,6 @@ syntax [varlist] [, bins(numlist integer max=1 >=1) NPQmin(numlist max=1 >0) NPQ
 			mat temp=e(item_fit_chi2W)			
 		}
 		else{
-			if("`postest'"=="chi2w()"){
-				local postest="chi2w(*)"
-			}
-			
 			if("`npqreport'"!=""){
 				m: decimals=(3,4,0,0,1)
 			}
@@ -48,14 +46,16 @@ syntax [varlist] [, bins(numlist integer max=1 >=1) NPQmin(numlist max=1 >0) NPQ
 				m: decimals=(3,4,0,0)
 			}
 			
-			m: backup_e=st_tempname()
-			m: stata("qui estimates store "+backup_e)
-			
-			m: stata("`e(cmdstrip)' `postest' fix(prev used) err(stored) nit(0) tr(0) not noh")
-			mat temp=e(item_fit_chi2W)
-			
-			m: stata("qui estimates restore "+backup_e)
-			m: stata("qui estimates drop "+backup_e)
+			tempname backup
+			quietly estimates store `backup'
+			capture noisily {
+				`e(cmdstrip)' `postest' fix(prev used) err(stored) nit(0) tr(0) not noh
+				mat temp=e(item_fit_chi2W)
+			}
+			local errcode = _rc
+			quietly estimates restore `backup'
+			quietly estimates drop `backup'
+			if `errcode' exit `errcode'
 			
 		}
 		

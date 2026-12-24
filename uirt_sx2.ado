@@ -16,7 +16,9 @@ syntax [varlist] [, MINFreq(numlist max=1 >0) bins(numlist integer max=1 >=1)]
 	else{
 	
 		m: decimals=(3,4),(0,0),(4,3,3),(4)
-		local postest="sx2(`0')"
+		local args `"`0'"'
+		if inlist(substr(strtrim(`"`args'"'),1,1),"",",") local args `"*`args'"'
+		local postest `"sx2(`args')"'
 		
 		unab allvars: *
 		if("`allvars'"=="`varlist'"){
@@ -26,7 +28,7 @@ syntax [varlist] [, MINFreq(numlist max=1 >0) bins(numlist integer max=1 >=1)]
 		cap mat l  e(item_fit_SX2)
 		local if_sx2= _rc==0
 		
-		if("`varlist'"=="" & "`minfreq'"=="" & `if_sx2'){
+		if("`varlist'"=="" & "`minfreq'"=="" & "`bins'"=="" & `if_sx2'){
 			mat temp=e(item_fit_SX2)
 			mat temp_SX2_exp=e(item_fit_SX2_exp)
 			mat temp_iS=e(item_fit_X2_iS)
@@ -34,23 +36,20 @@ syntax [varlist] [, MINFreq(numlist max=1 >0) bins(numlist integer max=1 >=1)]
 			mat temp_S=e(item_fit_X2_S)
 		}
 		else{
-			if("`postest'"=="sx2()"){
-				local postest="sx2(*)"
+			tempname backup
+			quietly estimates store `backup'
+			capture noisily {
+				`e(cmdstrip)' `postest' fix(prev used) err(stored) nit(0) tr(0) not noh
+				mat temp=e(item_fit_SX2)
+				mat temp_SX2_exp=e(item_fit_SX2_exp)
+				mat temp_iS=e(item_fit_X2_iS)
+				mat temp_full=e(item_fit_X2_full)
+				mat temp_S=e(item_fit_X2_S)
 			}
-
-			m: backup_e=st_tempname()
-			m: stata("qui estimates store "+backup_e)
-			
-			m: stata("`e(cmdstrip)' `postest' fix(prev used) err(stored) nit(0) tr(0) not noh")
-			
-			mat temp=e(item_fit_SX2)
-			mat temp_SX2_exp=e(item_fit_SX2_exp)
-			mat temp_iS=e(item_fit_X2_iS)
-			mat temp_full=e(item_fit_X2_full)
-			mat temp_S=e(item_fit_X2_S)
-			
-			m: stata("qui estimates restore "+backup_e)
-			m: stata("qui estimates drop "+backup_e)
+			local errcode = _rc
+			quietly estimates restore `backup'
+			quietly estimates drop `backup'
+			if `errcode' exit `errcode'
 		
 		}
 	

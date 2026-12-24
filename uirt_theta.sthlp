@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 1.2 2025.08.08}{...}
+{* *! version 1.3 2026.12.22}{...}
 {viewerjumpto "Syntax" "uirt_theta##syntax"}{...}
 {viewerjumpto "Description" "uirt_theta##description"}{...}
 {viewerjumpto "Options" "uirt_theta##options"}{...}

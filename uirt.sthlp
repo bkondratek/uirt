@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 2.3.1 2026.12.20}{...}
+{* *! version 2.4.0 2026.12.23}{...}
 {viewerjumpto "Syntax" "uirt##syntax"}{...}
 {viewerjumpto "Postestimation commands" "uirt##postestimation"}{...}
 {viewerjumpto "Description" "uirt##description"}{...}
@@ -26,7 +26,7 @@
 {synopthdr :Options}
 {synoptline}
 {syntab:Models}{synoptset 25 }
-{synopt:{opt pcm(varlist)}} items to fit with the Partial Credit Model {p_end}
+{synopt:{opt pcm(varlist)}} items to fit with the Partial Credit Model{p_end}
 {synopt:{opt gpcm(varlist)}} items to fit with the Generalized Partial Credit Model{p_end}
 {synopt:{opt gue:ssing(varlist [,opts])}} items to attempt fitting with the 3-Parameter Logistic Model {synoptset 25 tabbed}{p_end}
 {synopt:{it:opts:}}{p_end}
@@ -102,7 +102,11 @@
 {synopt:{opt crit_ll(#)}} stopping rule - relative change in logL between EM iterations; default: crit_ll(1e-9) {p_end}
 {synopt:{opt crit_par(#)}} stopping rule - maximum absolute change in parameter values between EM iterations; default: crit_par(1e-4) {p_end}
 {synopt:{opt an:egative}} allow items with negative discrimination {p_end}
-{synopt:{opt err:ors(str)}} method for computation of standard errors (cdm|rem|sem|cp); default: err(cdm){p_end}
+{synopt:{opt err:ors([method] [,opts])}} standard errors (cdm|rem|sem|cp). CDM is the default. CP is usually faster. {synoptset 25 tabbed}{p_end}
+{synopt:{it:opts:}}{p_end}
+{synopt:{opt s:andwich}} model-based sandwich estimator (default for CDM and CP with priors) {p_end}
+{synopt:{opt es:andwich}} empirical sandwich estimator for CDM {p_end}
+{synopt:{opt nofallback}} suppress automatic switch to {opt esandwich} {synoptset 25 }{p_end}
 {synopt:{opt pr:iors(varlist [,opts])}} dichotomous items to estimate with priors {synoptset 25 tabbed}{p_end}
 {synopt:{it:opts:}}{p_end}
 {synopt:{opt a:normal(#,#)}} parameters of normal prior for discrimination parameter {p_end}
@@ -168,6 +172,11 @@ Options {opt pcm()}, {opt gpcm()}, {opt guessing()} are used if one wishes to us
 {opt pcm(varlist)} is used to provide a list of items to fit with the Partial Credit Model.
 If PCM is used a common discrimination parameter is estimated for all PCM items.
 When pcm(*) is typed all items declared in main list of items are fitted with PCM.
+
+{pmore}
+If you specify exactly one PCM item, it has no other PCM item with which to share its discrimination.
+In a single-group fit with the default positive discrimination restriction, {cmd:uirt} fits that item as 2PLM if dichotomous or GPCM if polytomous.
+This conversion applies only without {opt group()}, {opt fix()}, {opt init()}, {opt priors()} or {opt anegative}.
 
 {phang}
 {opt gpcm(varlist)} is used to provide a list of items to fit with the Generalized Partial Credit Model.
@@ -562,19 +571,52 @@ If you want to keep such items in the model and estimate their parameters, you h
 Default value is 1e-4.
 
 {phang}
-{opt err:ors(str)} is used to choose a method for computation of standard errors of estimated parameters. 
-There are four methods available. Three methods (CDM,REM,SEM) are taking the approach of differentiation of the EM mapping
-and one (CP) is based on Louis's (1982) cross-product approach. 
-The methods will be briefly described in order of recommendation.
-See Jamshidian & Jennrich (2000) for a general overview of these methods.
-CDM (centered difference method) for numerical differentiation of EM mapping is the default option and is recommended for reporting standard errors.
-CP (cross-product) by Louis's method is considerably faster but biased - use it when errors are of lesser importance and want to speed up the computation.
+{opt err:ors([method] [,opts])} selects the method for computing standard errors.
+If {it:method} is omitted, {cmd:uirt} uses CDM.
+CDM, REM and SEM differentiate the EM mapping. CP uses the cross-product approach described by Louis (1982).
+See Jamshidian & Jennrich (2000) for an overview of these methods.
+
+{pmore}
+{cmd:errors(cdm)} uses centered differences to differentiate the EM mapping.
+CDM is generally recommended when accurate standard errors are particularly important.
+
+{pmore}
+{cmd:errors(cp)} estimates the information matrix by summing the outer products of individual marginal likelihood scores.
+For each response pattern, CP averages the complete-data scores over the posterior distribution of ability and weights the resulting outer product by the pattern frequency.
+CP is usually considerably faster than CDM. In smaller samples, CP may produce more variable standard errors and somewhat conservative confidence intervals.
+With {opt priors()}, CP evaluates the scores at the penalised estimates.
+Before inversion, CP adds the negative second derivative of each free parameter's log prior to the corresponding diagonal entry of the information matrix.
+
+{pmore}
 REM (Richardson extrapolation method) for differentiation of EM mapping is (unnecessarily) more precise that CDM, at cost of doubling the computational expense.
 SEM (supplemented EM) for differentiation of EM mapping usually takes the most time and is unstable - not recommended, included for research purposes.
 
+{pmore}
+{opt s:andwich} is the default for CDM and CP when at least one item parameter in the final model is estimated with a prior.
+Otherwise the sub-options of {opt errors()} are ignored.
+The sandwich estimator treats the priors as fixed over repeated samples.
+To obtain the middle matrix of the sandwich, {cmd:uirt} subtracts the contribution of the priors from the information matrix of the penalised model.
+A prior imposed on one item may also affect the standard errors of other item parameters and of group means and standard deviations.
+
+{pmore}
+{opt es:andwich} uses the sum of outer products of individual marginal likelihood scores for the middle matrix of the sandwich.
+For example, {cmd:errors(, es)} is equivalent to {cmd:errors(cdm, esandwich)}.
+For CP, {opt esandwich} and {opt sandwich} are equivalent and {cmd:uirt} uses {opt sandwich}.
+
+{pmore}
+{opt nofallback} suppresses the automatic switch from {opt sandwich} to {opt esandwich} for CDM.
+By default, if the model-based sandwich estimate of the covariance matrix fails the positive definiteness check, {cmd:uirt} issues a warning and uses {opt esandwich}.
+With {cmd:errors(cdm, nofallback)}, {cmd:uirt} stops with an error in this case.
+
+{pmore}
+The method actually used is stored in {cmd:e(V_type)}.
+For the model-based sandwich estimator, {cmd:uirt} returns {cmd:cdm-s} or {cmd:cp-s}.
+{cmd:uirt} returns {cmd:cdm-e} whenever it uses the empirical sandwich estimator for CDM, including after an automatic switch.
+
 {phang}
-{opt pr:iors(varlist [,opts])} is used to provide a list of items to estimate with priors. Only dichotomous items are supported.
-When * is typed for {it:varlist}, the priors specified in {it:opts} will be applied to all dichotomous items declared in main list of items. 
+{opt pr:iors(varlist [,opts])} is used to provide a list of items to estimate with priors. Only 2PLM and 3PLM items are supported.
+See {opt errors()} for details on computing standard errors with priors.
+When * is typed for {it:varlist}, the priors specified in {it:opts} apply to all 2PLM and 3PLM items in the main item list.
 Note that modification of the model that is introduced with item parameter priors is neither accounted for in the reported log-likelihood 
 nor in the reported number of degrees of freedom of the model. 
 Therefore likelihood based statistical testing (comparing nested models with LR test, DIF analysis, item-fit statistics etc.) 
@@ -591,8 +633,9 @@ If this sub-option is skipped all discriminations are estimated without priors.
 If this sub-option is skipped all difficulties are estimated without priors.
 
 {pmore}
-{opt c:beta(#,#)} is used to set parameters ({it:alpha,beta}) of beta prior for pseudo-guessing parameter.
-If this sub-option is skipped all pseudo-guessing parameter are estimated without priors.
+{opt c:beta(#,#)} specifies the shape parameters ({it:alpha,beta}) of the beta prior for the pseudo-guessing parameter.
+Both must be greater than 1 so that the prior has a unique mode strictly between 0 and 1.
+If this sub-option is omitted, pseudo-guessing parameters are estimated without priors.
     
 {phang}
 {opt checkll} verifies whether a decrease in log-likelihood between EM iterations is due to moving Gauss-Hermite points.
@@ -651,6 +694,7 @@ also plot ICC for that item{p_end}
 {synopt:{cmd:e(df_m)}}model degrees of freedom{p_end}
 {synopt:{cmd:e(N_items)}}number of items in the model{p_end}
 {synopt:{cmd:e(N_gr)}}number of groups in the model{p_end}
+{synopt:{cmd:e(N_priors)}}number of free item parameters estimated with priors in the final model{p_end}
 {synopt:{cmd:e(converged)}}1 if converged, 0 otherwise{p_end}
 
 {p2col 5 17 21 2: Macros}{p_end}
@@ -658,6 +702,7 @@ also plot ICC for that item{p_end}
 {synopt:{cmd:e(cmdstrip)}}command in form that is passed to init() or fix() in re-runs{p_end}
 {synopt:{cmd:e(depvar)}}name of dependent variables (items){p_end}
 {synopt:{cmd:e(title)}}title in estimation output{p_end}
+{synopt:{cmd:e(V_type)}}method used to compute {cmd:e(V)} (cdm, cdm-s, cdm-e, cp, cp-s, rem or sem){p_end}
 {synopt:{cmd:e(cmd)}}{cmd:uirt}{p_end}
 {synopt:{cmd:e(properties)}}{cmd:b V}{p_end}
 
