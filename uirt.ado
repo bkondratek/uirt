@@ -7652,25 +7652,27 @@ mata:
 		Sk_less[2,]=Pi
 		for(i=2;i<=I-1;i++){
 			Pi=cache.P[idx[i],.]
+			Qi=(1:-Pi)
 			current=Sk_less[1,]
-			Sk_less[1,]=current :*(1:-Pi)
+			Sk_less[1,]=current :*Qi
 			for(s=2;s<=i;s++){
 				previous=current
 				current=Sk_less[s,]
-				Sk_less[s,]=  ( previous :*Pi ) :+ ( current :*(1:-Pi) )
+				Sk_less[s,]=  ( previous :*Pi ) :+ ( current :*Qi )
 			}
 			previous=current
 			Sk_less[i+1,]= ( previous :*Pi )
 		}
 
+		Qfocal=(1:-focal)
 		Sk_all=Sk_less
 		for(i=I;i<=I;i++){
 			current=Sk_all[1,]
-			Sk_all[1,]= current :*(1:-focal)
+			Sk_all[1,]= current :*Qfocal
 			for(s=2;s<=i;s++){
 				previous=current
 				current=Sk_all[s,]
-				Sk_all[s,]= ( previous :*focal ) :+ ( current :*(1:-focal) )
+				Sk_all[s,]= ( previous :*focal ) :+ ( current :*Qfocal )
 			}
 			previous=current
 			Sk_all[i+1,]=  ( previous :*focal )
