@@ -6879,7 +6879,8 @@ mata:
 	// Owned by a single SX2() call. The first n rows are fitted, followed by
 	// positive and negative changes in the same parameter and item order.
 	struct sx2_cache {
-		real matrix P
+		real matrix P, score, scoreJ
+		real colvector affected
 		real rowvector weights
 		real colvector viable, active, first, changed
 		real scalar npar, step
@@ -6987,6 +6988,136 @@ mata:
 		}
 	}
 
+	// Run the recursion in fitted viable-item order, using the specified rows of cache.P.
+	real matrix sx2_dist(struct sx2_cache scalar cache, real colvector idx){
+		I=rows(idx)
+		K=cols(cache.P)
+		if(I==0) return(J(1,K,1))
+		Sk_less=J(I+1,K,1)
+		Pi=cache.P[idx[1],.]
+		Sk_less[1,]=(1:-Pi)
+		Sk_less[2,]=Pi
+		for(i=2;i<=I;i++){
+			Pi=cache.P[idx[i],.]
+			Qi=(1:-Pi)
+			current=Sk_less[1,]
+			Sk_less[1,]=current:*Qi
+			for(s=2;s<=i;s++){
+				previous=current
+				current=Sk_less[s,]
+				Sk_less[s,]=(previous:*Pi):+(current:*Qi)
+			}
+			previous=current
+			Sk_less[i+1,]=(previous:*Pi)
+		}
+		return(Sk_less)
+	}
+
+	// Add a single changed item to the distribution of the unchanged ones.
+	real matrix sx2_append(real matrix S, real rowvector P){
+		m=rows(S)
+		Q=1:-P
+		T=J(m+1,cols(S),.)
+		T[1,.]=S[1,.]:*Q
+		for(s=2;s<=m;s++) T[s,.]=(S[s-1,.]:*P):+(S[s,.]:*Q)
+		T[m+1,.]=S[m,.]:*P
+		return(T)
+	}
+
+	// Share the integrated score distribution and its Jacobian across focal items.
+	void sx2_totals(struct sx2_cache scalar cache, real colvector ids){
+		n=rows(ids)
+		nd=rows(cache.active)
+		cache.affected=J(nd,1,0)
+		// Columns hold the fitted distribution, then all positive and all negative perturbations.
+		cache.score=J(n+1,1+2*nd,.)
+		cache.scoreJ=J(n+1,cache.npar,0)
+		cache.score[.,1]=rowsum(cache.weights:*sx2_dist(cache,ids))
+
+		lastitem=0
+		for(d=1;d<=nd;d++){
+			lo=cache.first[d]
+			hi=cache.first[d+1]-1
+			// Record the one changed row, 0 for none or -1 for a joint change.
+			j=0
+			if(hi>lo) j=-1
+			if(hi==lo) j=cache.changed[lo]
+			cache.affected[d]=j
+
+			if(j>0 & j!=lastitem){
+				minusj=sx2_dist(cache,select(ids,ids:!=j))
+				lastitem=j
+			}
+			for(h=1;h<=2;h++){
+				col=1+d+(h-1)*nd
+				offset=n+(h-1)*rows(cache.changed)
+				if(j==0) cache.score[.,col]=cache.score[.,1]
+				else if(j>0) cache.score[.,col]=rowsum(cache.weights:*sx2_append(minusj,cache.P[offset+lo,.]))
+				else{
+					idx=ids
+					idx[cache.changed[lo::hi]]=offset:+(lo::hi)
+					cache.score[.,col]=rowsum(cache.weights:*sx2_dist(cache,idx))
+				}
+			}
+			cache.scoreJ[.,cache.active[d]]=(cache.score[.,1+d]:-cache.score[.,1+nd+d]):/(2*cache.step)
+		}
+	}
+
+	real colvector sx2_expect(struct sx2_cache scalar cache, real matrix S,
+			real scalar focalrow, real scalar col){
+		n=rows(S)
+		focal=cache.P[focalrow,.]
+		E=J(n+1,1,0)
+		E[n+1]=1
+		for(s=1;s<n;s++) E[s+1]=rowsum(cache.weights:*(focal:*S[s,.]))/cache.score[s+1,col]
+		return(E)
+	}
+
+	void sx2_focal(struct sx2_cache scalar cache, real colvector ids, real scalar f,
+			pointer colvector lw, pointer colvector deriv){
+		n=rows(ids)
+		nd=rows(cache.active)
+		rest=select(ids,ids:!=f)
+		minusi=sx2_dist(cache,rest)
+		E0=sx2_expect(cache,minusi,f,1)
+		EJ=J(n+1,cache.npar,0)
+
+		// Keep only the current pair exclusion for both signs and successive parameters of j.
+		lastitem=0
+		for(d=1;d<=nd;d++){
+			par=cache.active[d]
+			lo=cache.first[d]
+			hi=cache.first[d+1]-1
+			j=cache.affected[d]
+			if(j>0 & j!=f & j!=lastitem){
+				minusij=sx2_dist(cache,select(rest,rest:!=j))
+				lastitem=j
+			}
+			for(h=1;h<=2;h++){
+				offset=n+(h-1)*rows(cache.changed)
+				col=1+d+(h-1)*nd
+				if(j==0) E=E0
+				else if(j==f) E=sx2_expect(cache,minusi,offset+lo,col)
+				else if(j>0) E=sx2_expect(cache,sx2_append(minusij,cache.P[offset+lo,.]),f,col)
+				else{
+					idx=ids
+					idx[cache.changed[lo::hi]]=offset:+(lo::hi)
+					E=sx2_expect(cache,sx2_dist(cache,idx[rest]),idx[f],col)
+				}
+				if(h==1) EJ[.,par]=E
+				else EJ[.,par]=EJ[.,par]:-E
+			}
+		}
+
+		EJ=EJ:/(2*cache.step)
+		lw=J(3,1,NULL)
+		lw[1]=return_pointer(E0)
+		lw[2]=return_pointer(cache.score[.,1])
+		deriv=J(2,1,NULL)
+		deriv[1]=return_pointer(EJ)
+		deriv[2]=return_pointer(cache.scoreJ)
+	}
+
 	real matrix SX2(class ITEMS scalar Q, class GROUPS scalar Gx, real matrix controls, pointer matrix point_Uigc, pointer matrix point_Fg, real matrix V){
 
 		struct sx2_cache scalar cache
@@ -7013,6 +7144,13 @@ mata:
 
 		sx2_prepare(cache,Q,Gx,rescaled_fixed,sx2_control[6])
 		viable_rows=1::rows(cache.viable)
+		// Use shared scores for full numerical gradients with both endpoints included.
+		shared_scores=sx2_control[3] & sx2_control[4] & !sx2_control[6]
+		if(shared_scores){
+			sx2_totals(cache,viable_rows)
+			LW_results=J(3,1,NULL)
+			differentiate_EikPSk_results=J(2,1,NULL)
+		}
 
 		sx2_S_Nik_results = sx2_S_Nik(Q.get(Q.viable_sx2,.), point_Uigc, point_Fg)
 		S = *sx2_S_Nik_results[1]
@@ -7035,20 +7173,27 @@ mata:
 		
 			n_est_par_i	= Q.get(Q.n_par,item_indx[i]):-Q.get(Q.n_fix,item_indx[i])
 
-			order=select(viable_rows,cache.viable:!=item_indx[i])\select(viable_rows,cache.viable:==item_indx[i])
-			LW_results=sx2_lord_wingersky(cache,order,sx2_control)
-						
-			if(sx2_control[3]){ // if_gradient_all
-				v_i_range = (1::rows(V))
-				differentiate_EikPSk_results = differentiate_EikPSk(cache, order, rows(*LW_results[1]), v_i_range, sx2_control)
-				v_i = V
+			if(shared_scores){
+				f=selectindex(cache.viable:==item_indx[i])
+				sx2_focal(cache,viable_rows,f,LW_results,differentiate_EikPSk_results)
+				v_i=V
 			}
 			else{
-				v_i_range = select((1::rows(V)), V_rownames[.,1]:== Q.get(Q.names,item_indx[i]))
-				if(sx2_control[6]==0){ // if_analytical_dEik
+				order=select(viable_rows,cache.viable:!=item_indx[i])\select(viable_rows,cache.viable:==item_indx[i])
+				LW_results=sx2_lord_wingersky(cache,order,sx2_control)
+
+				if(sx2_control[3]){ // if_gradient_all
+					v_i_range = (1::rows(V))
 					differentiate_EikPSk_results = differentiate_EikPSk(cache, order, rows(*LW_results[1]), v_i_range, sx2_control)
+					v_i = V
 				}
-				v_i = V[v_i_range,v_i_range'] // TDL - work out the 1plm case (the issue with common a estimated as sd, and error transfered to the 1st item)
+				else{
+					v_i_range = select((1::rows(V)), V_rownames[.,1]:== Q.get(Q.names,item_indx[i]))
+					if(sx2_control[6]==0){ // if_analytical_dEik
+						differentiate_EikPSk_results = differentiate_EikPSk(cache, order, rows(*LW_results[1]), v_i_range, sx2_control)
+					}
+					v_i = V[v_i_range,v_i_range'] // TDL - work out the 1plm case (the issue with common a estimated as sd, and error transfered to the 1st item)
+				}
 			}
 
 			// Collapse each way independently using this item's untouched probabilities and derivatives.
