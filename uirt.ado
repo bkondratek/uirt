@@ -982,12 +982,12 @@ syntax [varlist] [if] [in] [, GRoup(str asis)  pcm(varlist) gpcm(varlist) GUEssi
 			cap __sx2_option `sx2'
 			if(_rc){
 				di as err "{p 0 2}A problem was encountered in the  sx2() option;{p_end}"
-				di as err "{p 0 2}the proper syntax is: sx2(varlist [, minf(#) bins(#)]){p_end}"
+				di as err "{p 0 2}the proper syntax is: sx2(varlist [, minf(numlist) bins(numlist)]){p_end}"
 				di as err "{p 0 2}sx2(`sx2') returns the following error:{p_end}"
 				qui __sx2_option `sx2'
 			}
-			local sx2_minfreq="`s(sx2_minfreq)'"
-			local sx2_bins="`s(sx2_bins)'"
+			local sx2_minfreq "`s(sx2_minfreq)'"
+			local sx2_bins "`s(sx2_bins)'"
 
 			if(strlen("`s(sx2_varlist)'")){
 				unab sx2_list: `s(sx2_varlist)'
@@ -1017,32 +1017,7 @@ syntax [varlist] [if] [in] [, GRoup(str asis)  pcm(varlist) gpcm(varlist) GUEssi
 		}
 
 
-		if("`sx2_minfreq'"==""){
-			m: sx2_min_freq=1
-		}
-		else{
-			m: sx2_min_freq=`sx2_minfreq'
-		}	
-		
-
-		m: sx2_control=J(6,1,.)
-		if("`sx2_minfreq'"==""){
-			m: sx2_control[1]=1
-		}
-		else{
-			m: sx2_control[1]=`sx2_minfreq'
-		}
-		if("`sx2_bins'"==""){
-			m: sx2_control[2]=.
-		}
-		else{
-			m: sx2_control[2]=`sx2_bins'
-		}
-		m: sx2_control[3]=1 // if_gradient_all
-		m: sx2_control[4]=1 // if_include_extreme
-		m: sx2_control[5]=1 // if_weight_obs_for_SX2
-		m: sx2_control[6]=0 // if_analytical_dEik <- only if if_gradient_all==0
-
+		m: sx2_control=sx2_controls(st_local("sx2_bins"),st_local("sx2_minfreq"))
 
 
 
@@ -1430,7 +1405,7 @@ end
 
 cap program drop __sx2_option
 program define __sx2_option, sclass
-syntax varlist [, MINFreq(numlist max=1 >0) bins(numlist integer max=1 >=1)]
+syntax varlist [, MINFreq(numlist >0) bins(numlist integer >=1)]
 	unab allvars: *
 	if("`allvars'"=="`varlist'"){
 		local varlist=""
@@ -2247,67 +2222,7 @@ mata:
 
 		if(sum(Q.get(Q.fit_sx2,.))){
 
-			SX2(Q, cloneG(G), sx2_control,  point_Uigc, point_Fg, V)
-
-			fit_indx=select((1::Q.n),Q.get(Q.fit_sx2,.))
-
-			st_matrix("item_fit_SX2",Q.get(Q.SX2_res,fit_indx))
-			// st_matrixcolstripe("item_fit_SX2", (J(4,1,""),("SX2","p-val","df","n_par")'))
-			// below are temporary names for research, if last columns are missing they are not returned from Q.get, so a workaround for fixed output
-			// _temp_colnames = (J(9,1,""),("SX2","p-val","df","n_par","SX2_W","p-val_W","df_W","trace_cov","p-val_SX_W_df")')
-			// _temp_colnames = (J(10,1,""),("SX2","p-val","df","n_par","SX2_W","p-val_W","df_W","trace_cov","p-val_SX_W_df","min_np_nq")')
-			//_temp_colnames = (J(11,1,""),("SX2","p-val","df","n_par",   "p-val_cv","c","v",  "SX2_W","p-val_W", "df_W","min_np_nq")')
-			_temp_colnames = (J(8,1,""),("SX2","p-val","df","n_par",   "p-val_cv","c","v", "min_np_nq")')
-			_res_n_cols = cols(st_matrix("item_fit_SX2"))
-			_res_n_rows = rows(st_matrix("item_fit_SX2"))
-			if( _res_n_cols != rows(_temp_colnames) ){
-				st_matrix( "item_fit_SX2", ( st_matrix("item_fit_SX2"),J(_res_n_rows, rows(_temp_colnames)-_res_n_cols, .) ))
-			}
-			st_matrixcolstripe("item_fit_SX2",_temp_colnames )
-			st_matrixrowstripe("item_fit_SX2", (J(rows(fit_indx),1,""),Q.get(Q.names,fit_indx)))
-			
-			st_matrix("item_fit_SX2_exp",Q.get(Q.SX2_exp_res,fit_indx))
-			_temp_colnames = (J(8,1,""),("SX2_exp","p-val","df","n_par",   "p-val_cv","c","v", "min_np_nq")')
-			_res_n_cols = cols(st_matrix("item_fit_SX2_exp"))
-			_res_n_rows = rows(st_matrix("item_fit_SX2_exp"))
-			if( _res_n_cols != rows(_temp_colnames) ){
-				st_matrix( "item_fit_SX2_exp", ( st_matrix("item_fit_SX2_exp"),J(_res_n_rows, rows(_temp_colnames)-_res_n_cols, .) ))
-			}
-			st_matrixcolstripe("item_fit_SX2_exp",_temp_colnames )
-			st_matrixrowstripe("item_fit_SX2_exp", (J(rows(fit_indx),1,""),Q.get(Q.names,fit_indx)))
-			
-			
-			st_matrix("item_fit_X2_iS",Q.get(Q.X2_iS_res,fit_indx))
-			_temp_colnames = (J(8,1,""),("X2_iS","p-val","df","n_par",   "p-val_cv","c","v", "min_np_nq")')
-			_res_n_cols = cols(st_matrix("item_fit_X2_iS"))
-			_res_n_rows = rows(st_matrix("item_fit_X2_iS"))
-			if( _res_n_cols != rows(_temp_colnames) ){
-				st_matrix( "item_fit_X2_iS", ( st_matrix("item_fit_X2_iS"),J(_res_n_rows, rows(_temp_colnames)-_res_n_cols, .) ))
-			}
-			st_matrixcolstripe("item_fit_X2_iS",_temp_colnames )
-			st_matrixrowstripe("item_fit_X2_iS", (J(rows(fit_indx),1,""),Q.get(Q.names,fit_indx)))
-			
-			st_matrix("item_fit_X2_full",Q.get(Q.X2_full_res,fit_indx))
-			_temp_colnames = (J(8,1,""),("X2_full","p-val","df","n_par",   "p-val_cv","c","v", "min_np_nq")')
-			_res_n_cols = cols(st_matrix("item_fit_X2_full"))
-			_res_n_rows = rows(st_matrix("item_fit_X2_full"))
-			if( _res_n_cols != rows(_temp_colnames) ){
-				st_matrix( "item_fit_X2_full", ( st_matrix("item_fit_X2_full"),J(_res_n_rows, rows(_temp_colnames)-_res_n_cols, .) ))
-			}
-			st_matrixcolstripe("item_fit_X2_full",_temp_colnames )
-			st_matrixrowstripe("item_fit_X2_full", (J(rows(fit_indx),1,""),Q.get(Q.names,fit_indx)))
-			
-			st_matrix("item_fit_X2_S",Q.get(Q.X2_S_res,fit_indx))
-			_temp_colnames = (J(8,1,""),("X2_S","p-val","df","n_par",   "p-val_cv","c","v", "min_np_nq")')
-			_res_n_cols = cols(st_matrix("item_fit_X2_S"))
-			_res_n_rows = rows(st_matrix("item_fit_X2_S"))
-			if( _res_n_cols != rows(_temp_colnames) ){
-				st_matrix( "item_fit_X2_S", ( st_matrix("item_fit_X2_S"),J(_res_n_rows, rows(_temp_colnames)-_res_n_cols, .) ))
-			}
-			st_matrixcolstripe("item_fit_X2_S",_temp_colnames )
-			st_matrixrowstripe("item_fit_X2_S", (J(rows(fit_indx),1,""),Q.get(Q.names,fit_indx)))
-			
-			
+			sx2_rows=SX2(Q, cloneG(G), sx2_control, point_Uigc, point_Fg, V)
 		}
 
 // DIF
@@ -2364,11 +2279,7 @@ mata:
 	}
 
 	if(sum(Q.get(Q.fit_sx2,.))>0){
-		stata("ereturn matrix item_fit_SX2 item_fit_SX2")
-		stata("ereturn matrix item_fit_SX2_exp item_fit_SX2_exp")
-		stata("ereturn matrix item_fit_X2_iS item_fit_X2_iS")
-		stata("ereturn matrix item_fit_X2_full item_fit_X2_full")
-		stata("ereturn matrix item_fit_X2_S item_fit_X2_S")
+		sx2_post(Q, sx2_control, sx2_rows)
 	}
 
 	if(pvreg!="."){
@@ -6902,11 +6813,79 @@ mata:
 	}
 
 // FIT functions
-	void SX2(class ITEMS scalar Q, class GROUPS scalar Gx, real matrix sx2_control, pointer matrix point_Uigc, pointer matrix point_Fg, real matrix V){
+	// One column per grouping. Scalar options retain the original bins() precedence.
+	real matrix sx2_controls(string scalar bins, string scalar minfreq){
+		b=strtoreal(tokens(bins))
+		m=strtoreal(tokens(minfreq))
+		nb=cols(b)
+		nm=cols(m)
+		// minfreq, bins, all derivatives, extremes, observed weighting, analytical dE
+		defaults=(1 \ . \ 1 \ 1 \ 1 \ 0)
+		if(nb<=1 & nm<=1){
+			if(nb) defaults[2]=b[1]
+			if(nm) defaults[1]=m[1]
+			return(defaults)
+		}
+		if(nb>1){
+			if(rows(uniqrows(b'))!=nb) _error(198,"Repeated values in bins() are not allowed")
+		}
+		if(nm>1){
+			if(rows(uniqrows(m'))!=nm) _error(198,"Repeated values in minfreq() are not allowed")
+		}
+		controls=J(1,nb+nm,defaults)
+		if(nb) controls[2,1..nb]=b
+		if(nm) controls[1,(nb+1)..(nb+nm)]=m
+		return(controls)
+	}
+
+	void sx2_post(class ITEMS scalar Q, real matrix controls, real matrix results){
+		fit=selectindex(Q.get(Q.fit_sx2,.))
+		n=rows(fit)
+		ng=cols(controls)
+		names=("SX2","SX2_exp","X2_iS","X2_full","X2_S")
+		slots=(Q.SX2_res,Q.SX2_exp_res,Q.X2_iS_res,Q.X2_full_res,Q.X2_S_res)
+		rowlabels=(J(n,1,""),Q.get(Q.names,fit))
+		tmp=st_tempname()
+		if(ng>1){
+			groups=controls[(2,1),.]'
+			for(g=1;g<=ng;g++){
+				if(groups[g,1]!=.) groups[g,2]=.
+			}
+			st_matrix(tmp,groups)
+			st_matrixcolstripe(tmp,(J(2,1,""),("bins" \ "minfreq")))
+			st_matrixrowstripe(tmp,(J(ng,1,""),"g":+strofreal(1::ng)))
+			stata("ereturn matrix sx2_groups "+tmp)
+		}
+		for(g=1;g<=ng;g++){
+			suffix=ng==1 ? "" : "_"+strofreal(g)
+			for(t=1;t<=cols(names);t++){
+				if(ng==1){
+					x=Q.get(slots[t],fit)
+					// The variable-width item slots trim trailing missing entries.
+					if(cols(x)<8) x=(x,J(n,8-cols(x),.))
+				}
+				else{
+					x=results[|(g-1)*n+1,(t-1)*8+1 \ g*n,t*8|]
+				}
+				st_matrix(tmp,x)
+				st_matrixrowstripe(tmp,rowlabels)
+				st_matrixcolstripe(tmp,(J(8,1,""),(names[t],"p-val","df","n_par","p-val_cv","c","v","min_np_nq")'))
+				stata("ereturn matrix item_fit_"+names[t]+suffix+" "+tmp)
+			}
+		}
+	}
+
+	real matrix SX2(class ITEMS scalar Q, class GROUPS scalar Gx, real matrix controls, pointer matrix point_Uigc, pointer matrix point_Fg, real matrix V){
 
 		I=Q.n
 		item_indx=select((1::I),Q.get(Q.fit_sx2,.))
 		I_fit=rows(item_indx)
+
+		ng=cols(controls)
+		sx2_control=controls[.,1]
+		// Keep only the five final rows per item and grouping across iterations.
+		results=J(0,0,.)
+		if(ng>1) results=J(ng*I_fit,40,.)
 		
 		V_rownames = create_long_vector_pars_colnames(Q, Gx, rows(V))'
 
@@ -6956,9 +6935,44 @@ mata:
 				}
 				v_i = V[v_i_range,v_i_range'] // TDL - work out the 1plm case (the issue with common a estimated as sd, and error transfered to the 1st item)
 			}
-			
-			if(sx2_control[5]){ // special handling of SX2 if collapse targets Nik_obs, not sum(Nik_obs) * PSk 
-				collapse_cats_results=sx2_collapse_cats(Nik_obs, LW_results, differentiate_EikPSk_results,sx2_control,0)
+
+			// Collapse each way independently using this item's untouched probabilities and derivatives.
+			for(g=1;g<=ng;g++){
+				group_control=controls[.,g]
+				row=(g-1)*I_fit+i
+				if(group_control[5]){ // special handling of SX2 if collapse targets Nik_obs, not sum(Nik_obs) * PSk
+					collapse_cats_results=sx2_collapse_cats(Nik_obs, LW_results, differentiate_EikPSk_results,group_control,0)
+
+					Eik_collapsed			= *collapse_cats_results[1]
+					score_range				= *collapse_cats_results[2]
+					min_np_nq 				= min (	( *collapse_cats_results[4] , *collapse_cats_results[5] ) )
+					Nik_obs_collapsed 		= *collapse_cats_results[6]
+					PSk_collapsed 			= *collapse_cats_results[7]
+					Eik_Jacobian_collapsed	= *collapse_cats_results[8]
+					PSk_Jacobian_collapsed	= *collapse_cats_results[9]
+
+					sx2_observed_counts_results = sx2_observed_counts(item_indx[i], Nik_obs_collapsed, score_range, S, point_Uigc, point_Fg)
+					Oik = *sx2_observed_counts_results[1]
+					Qik = *sx2_observed_counts_results[2]
+
+
+					// SX2 - weighted by obs
+					// conditional item residuals:
+					// R = (Oik:-Nik:*Eik):/sqrt(Nik:*Eik:*(1:-Eik))
+
+					dRik = ( - (Oik :* (1 :- 2 * Eik_collapsed) :+ Nik_obs_collapsed :* Eik_collapsed )
+								:/
+								(2 * sqrt(Nik_obs_collapsed) :* (Eik_collapsed:*(1 :- Eik_collapsed)):^1.5 ) ) :* Eik_Jacobian_collapsed
+
+
+					cov_X2_OT = I(rows(dRik)) - dRik*v_i*dRik'
+
+					X2_OT_results	=	X2_OT(Oik, Eik_collapsed, Nik_obs_collapsed , n_est_par_i, cov_X2_OT)
+
+					if(ng==1) Q.put(Q.SX2_res, item_indx[i], (X2_OT_results', min_np_nq ) )
+					else results[row,1..8]=(X2_OT_results',min_np_nq)
+				}
+				collapse_cats_results=sx2_collapse_cats(Nik_obs, LW_results, differentiate_EikPSk_results,group_control,1)
 
 				Eik_collapsed			= *collapse_cats_results[1]
 				score_range				= *collapse_cats_results[2]
@@ -6966,117 +6980,90 @@ mata:
 				Nik_obs_collapsed 		= *collapse_cats_results[6]
 				PSk_collapsed 			= *collapse_cats_results[7]
 				Eik_Jacobian_collapsed	= *collapse_cats_results[8]
-				PSk_Jacobian_collapsed	= *collapse_cats_results[9]				
-				
+				PSk_Jacobian_collapsed	= *collapse_cats_results[9]
+
+
 				sx2_observed_counts_results = sx2_observed_counts(item_indx[i], Nik_obs_collapsed, score_range, S, point_Uigc, point_Fg)
 				Oik = *sx2_observed_counts_results[1]
 				Qik = *sx2_observed_counts_results[2]
 
-				
-				// SX2 - weighted by obs
+
+				// SX2 - weighted by exp
 				// conditional item residuals:
 				// R = (Oik:-Nik:*Eik):/sqrt(Nik:*Eik:*(1:-Eik))
-				
-				dRik = ( - (Oik :* (1 :- 2 * Eik_collapsed) :+ Nik_obs_collapsed :* Eik_collapsed ) 
+
+				dRik = ( - (Oik :* (1 :- 2 * Eik_collapsed) :+ Nik_obs_collapsed :* Eik_collapsed )
 							:/
 							(2 * sqrt(Nik_obs_collapsed) :* (Eik_collapsed:*(1 :- Eik_collapsed)):^1.5 ) ) :* Eik_Jacobian_collapsed
-							
 
-				cov_X2_OT = I(rows(dRik)) - dRik*v_i*dRik'
-							
+
+				cov_X2_OT = I(rows(dRik)) - dRik*v_i*dRik' // test quadcross later
+
 				X2_OT_results	=	X2_OT(Oik, Eik_collapsed, Nik_obs_collapsed , n_est_par_i, cov_X2_OT)
-				
-				Q.put(Q.SX2_res, item_indx[i], (X2_OT_results', min_np_nq ) )
+
+				if(ng==1) Q.put(Q.SX2_exp_res, item_indx[i], (X2_OT_results', min_np_nq ) )
+				else results[row,9..16]=(X2_OT_results',min_np_nq)
+
+
+				// X2_iS
+				// conditional item residuals:
+				// R = (Oik :- N_obs :* PSk :* Eik) :/ sqrt(N_obs :* PSk :* Eik :* (1 :- Eik))  <--- NONONONONO!
+				// R = (Oik :- Nik :* Eik) :/ sqrt(N_obs :* PSk :* Eik :* (1 :- Eik))  <--- NONONONONO!
+				dRik_iS = ( ( - (Oik :- Nik_obs_collapsed :* Eik_collapsed)
+							:/
+							(2 * sqrt(N_obs) :* PSk_collapsed :^1.5 :* sqrt(Eik_collapsed :* (1 :- Eik_collapsed))) ) :* PSk_Jacobian_collapsed
+							:+
+							( - (Oik :* (1 :- 2 * Eik_collapsed) :+ Nik_obs_collapsed :* Eik_collapsed)
+							:/
+							(2 * sqrt(N_obs) :* sqrt(PSk_collapsed) :* (Eik_collapsed :* (1 :- Eik_collapsed)) :^1.5) ) :* Eik_Jacobian_collapsed )
+
+				cov_X2_iS = I(rows(dRik_iS)) - dRik_iS*v_i*dRik_iS'
+
+
+				X2_iS_results	=	X2_iS(Oik, Eik_collapsed, PSk_collapsed, Nik_obs_collapsed, N_obs , n_est_par_i, cov_X2_iS)
+
+				if(ng==1) Q.put(Q.X2_iS_res, item_indx[i], (X2_iS_results', min_np_nq ) )
+				else results[row,17..24]=(X2_iS_results',min_np_nq)
+
+
+				// X2_full
+				// full multinomial residuals
+				// R = (Qik:-N_obs:*qik):/sqrt(N_obs:*qik)
+				qik = (Eik_collapsed :* PSk_collapsed) \ ( (1:-Eik_collapsed) :* PSk_collapsed)
+
+				dRik_full = ( - (Qik :+ N_obs :* qik) :/ (2 * sqrt(N_obs) :* qik :^1.5) ) :* (
+				( Eik_collapsed :* PSk_Jacobian_collapsed :+ PSk_collapsed :* Eik_Jacobian_collapsed ) \  ( (1 :- Eik_collapsed) :* PSk_Jacobian_collapsed  :- PSk_collapsed :* Eik_Jacobian_collapsed ) )
+
+				qik_sqrt = sqrt(qik)
+				cov_X2_full= I(rows(dRik_full)) -qik_sqrt*qik_sqrt'- dRik_full*v_i*dRik_full'
+
+				X2_full_results	=	X2_full(Qik, qik, N_obs , n_est_par_i + n_est_par_d, cov_X2_full)
+
+				if(ng==1) Q.put(Q.X2_full_res, item_indx[i], (X2_full_results', min_np_nq ) )
+				else results[row,25..32]=(X2_full_results',min_np_nq)
+
+
+
+
+				// X2_S
+				// score-distribution residuals:
+				// R = (Nik_obs :- N_obs :* PSk) :/ sqrt(N_obs :* PSk)
+				dRik_S = ( - (Nik_obs_collapsed :+ N_obs :* PSk_collapsed)
+							:/
+							(2 * sqrt(N_obs) :* PSk_collapsed :^ 1.5) ) :* PSk_Jacobian_collapsed
+
+				PSk_sqrt = sqrt(PSk_collapsed)
+				cov_X2_S = I(rows(dRik_S)) - PSk_sqrt*PSk_sqrt' - dRik_S*v_i*dRik_S'
+
+
+				X2_S_results	=	X2_S(Nik_obs_collapsed, PSk_collapsed, N_obs , n_est_par_d, cov_X2_S) // TDL - fix this quick n_est_par=2 fix to accomodate fixing case properly
+
+
+				if(ng==1) Q.put(Q.X2_S_res, item_indx[i], (X2_S_results', min_np_nq ) )
+				else results[row,33..40]=(X2_S_results',min_np_nq)
 			}
-			collapse_cats_results=sx2_collapse_cats(Nik_obs, LW_results, differentiate_EikPSk_results,sx2_control,1)
-			
-			Eik_collapsed			= *collapse_cats_results[1]
-			score_range				= *collapse_cats_results[2]
-			min_np_nq 				= min (	( *collapse_cats_results[4] , *collapse_cats_results[5] ) )
-			Nik_obs_collapsed 		= *collapse_cats_results[6]
-			PSk_collapsed 			= *collapse_cats_results[7]
-			Eik_Jacobian_collapsed	= *collapse_cats_results[8]
-			PSk_Jacobian_collapsed	= *collapse_cats_results[9]
-			
-			
-			sx2_observed_counts_results = sx2_observed_counts(item_indx[i], Nik_obs_collapsed, score_range, S, point_Uigc, point_Fg)
-			Oik = *sx2_observed_counts_results[1]
-			Qik = *sx2_observed_counts_results[2]
-
-			
-			// SX2 - weighted by exp
-			// conditional item residuals:
-			// R = (Oik:-Nik:*Eik):/sqrt(Nik:*Eik:*(1:-Eik))
-			
-			dRik = ( - (Oik :* (1 :- 2 * Eik_collapsed) :+ Nik_obs_collapsed :* Eik_collapsed ) 
-						:/
-						(2 * sqrt(Nik_obs_collapsed) :* (Eik_collapsed:*(1 :- Eik_collapsed)):^1.5 ) ) :* Eik_Jacobian_collapsed
-						
-
-			cov_X2_OT = I(rows(dRik)) - dRik*v_i*dRik' // test quadcross later
-						
-			X2_OT_results	=	X2_OT(Oik, Eik_collapsed, Nik_obs_collapsed , n_est_par_i, cov_X2_OT)
-			
-			Q.put(Q.SX2_exp_res, item_indx[i], (X2_OT_results', min_np_nq ) )
-			
-
-			// X2_iS
-			// conditional item residuals:
-			// R = (Oik :- N_obs :* PSk :* Eik) :/ sqrt(N_obs :* PSk :* Eik :* (1 :- Eik))  <--- NONONONONO!
-			// R = (Oik :- Nik :* Eik) :/ sqrt(N_obs :* PSk :* Eik :* (1 :- Eik))  <--- NONONONONO!
-			dRik_iS = ( ( - (Oik :- Nik_obs_collapsed :* Eik_collapsed)
-						:/
-						(2 * sqrt(N_obs) :* PSk_collapsed :^1.5 :* sqrt(Eik_collapsed :* (1 :- Eik_collapsed))) ) :* PSk_Jacobian_collapsed
-						:+
-						( - (Oik :* (1 :- 2 * Eik_collapsed) :+ Nik_obs_collapsed :* Eik_collapsed)
-						:/
-						(2 * sqrt(N_obs) :* sqrt(PSk_collapsed) :* (Eik_collapsed :* (1 :- Eik_collapsed)) :^1.5) ) :* Eik_Jacobian_collapsed )
-
-			cov_X2_iS = I(rows(dRik_iS)) - dRik_iS*v_i*dRik_iS'
-			
-			
-			X2_iS_results	=	X2_iS(Oik, Eik_collapsed, PSk_collapsed, Nik_obs_collapsed, N_obs , n_est_par_i, cov_X2_iS)
-			
-			Q.put(Q.X2_iS_res, item_indx[i], (X2_iS_results', min_np_nq ) )
-						
-			
-			// X2_full
-			// full multinomial residuals 
-			// R = (Qik:-N_obs:*qik):/sqrt(N_obs:*qik)
-			qik = (Eik_collapsed :* PSk_collapsed) \ ( (1:-Eik_collapsed) :* PSk_collapsed)
-			
-			dRik_full = ( - (Qik :+ N_obs :* qik) :/ (2 * sqrt(N_obs) :* qik :^1.5) ) :* (																						
-			( Eik_collapsed :* PSk_Jacobian_collapsed :+ PSk_collapsed :* Eik_Jacobian_collapsed ) \  ( (1 :- Eik_collapsed) :* PSk_Jacobian_collapsed  :- PSk_collapsed :* Eik_Jacobian_collapsed ) )
-																						
-			qik_sqrt = sqrt(qik)							
-			cov_X2_full= I(rows(dRik_full)) -qik_sqrt*qik_sqrt'- dRik_full*v_i*dRik_full' 
-			
-			X2_full_results	=	X2_full(Qik, qik, N_obs , n_est_par_i + n_est_par_d, cov_X2_full)
-			
-			Q.put(Q.X2_full_res, item_indx[i], (X2_full_results', min_np_nq ) )
-			
-
-			
-			
-			// X2_S
-			// score-distribution residuals:
-			// R = (Nik_obs :- N_obs :* PSk) :/ sqrt(N_obs :* PSk)
-			dRik_S = ( - (Nik_obs_collapsed :+ N_obs :* PSk_collapsed) 
-						:/
-						(2 * sqrt(N_obs) :* PSk_collapsed :^ 1.5) ) :* PSk_Jacobian_collapsed
-
-			PSk_sqrt = sqrt(PSk_collapsed)
-			cov_X2_S = I(rows(dRik_S)) - PSk_sqrt*PSk_sqrt' - dRik_S*v_i*dRik_S'
-			
-			
-			X2_S_results	=	X2_S(Nik_obs_collapsed, PSk_collapsed, N_obs , n_est_par_d, cov_X2_S) // TDL - fix this quick n_est_par=2 fix to accomodate fixing case properly
-			
-			
-			Q.put(Q.X2_S_res, item_indx[i], (X2_S_results', min_np_nq ) ) // TDL: (1) we need only once for fixed bins, (2) the min_np_nq does not actually aply, is too restrictive  (we sum 0 and 1 for bin)
-			
-			
 		}
-
+		return(results)
 	}
 
 	real colvector X2_S(real matrix Nik_obs, real matrix PSk, real scalar N_obs, real scalar n_est_par, real matrix COV){
@@ -9031,14 +9018,13 @@ mata:
 					viable_for_sx2=J(Q.n,1,0)
 				}
 				else{
-					if( sx2_control[2]!=. ){
-						if( sx2_control[2] < N_for_sx2_required-2 ){
-							display("Note: the bins("+strofreal(sx2_control[2])+") option of sx2 will be ignored;")
+					for(g=1;g<=cols(sx2_control);g++){
+						if(sx2_control[2,g] < N_for_sx2_required-2){
+							display("Note: the bins("+strofreal(sx2_control[2,g])+") option of sx2 will be ignored;")
 							display("      you requested too few score categories to get df=1 under the models used;")
-							display("      if possible, scores will be collapsed to meet minfreq("+strofreal(sx2_control[1])+")")
-							sx2_control[2] = .
+							display("      if possible, scores will be collapsed to meet minfreq("+strofreal(sx2_control[1,g])+")")
+							sx2_control[2,g] = .
 						}
-						// else{} <-- consider reporting that minfreq will be ignored
 					}
 				}
 			}

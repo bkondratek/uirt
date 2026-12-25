@@ -8,7 +8,7 @@ cap m: mata drop  _display_matrix_as_table()
 capture prog drop uirt_sx2
 program define uirt_sx2, rclass
 version 10
-syntax [varlist] [, MINFreq(numlist max=1 >0) bins(numlist integer max=1 >=1)] 
+syntax [varlist] [, MINFreq(numlist >0) bins(numlist integer >=1)]
 	
 	if("`e(cmd)'" != "uirt"){
 		error 301
@@ -25,53 +25,56 @@ syntax [varlist] [, MINFreq(numlist max=1 >0) bins(numlist integer max=1 >=1)]
 			local varlist=""
 		}
 	
-		cap mat l  e(item_fit_SX2)
-		local if_sx2= _rc==0
-		
-		if("`varlist'"=="" & "`minfreq'"=="" & "`bins'"=="" & `if_sx2'){
-			mat temp=e(item_fit_SX2)
-			mat temp_SX2_exp=e(item_fit_SX2_exp)
-			mat temp_iS=e(item_fit_X2_iS)
-			mat temp_full=e(item_fit_X2_full)
-			mat temp_S=e(item_fit_X2_S)
-		}
-		else{
+		capture confirm matrix e(item_fit_SX2)
+		local cached = !_rc
+		capture confirm matrix e(sx2_groups)
+		local cached = `cached' | !_rc
+		local replay = !`cached' | "`varlist'"!="" | "`minfreq'"!="" | "`bins'"!=""
+		if `replay' {
 			tempname backup
 			quietly estimates store `backup'
-			capture noisily {
+		}
+
+		capture noisily {
+			if `replay' {
 				`e(cmdstrip)' `postest' fix(prev used) err(stored) nit(0) tr(0) not noh
-				mat temp=e(item_fit_SX2)
-				mat temp_SX2_exp=e(item_fit_SX2_exp)
-				mat temp_iS=e(item_fit_X2_iS)
-				mat temp_full=e(item_fit_X2_full)
-				mat temp_S=e(item_fit_X2_S)
 			}
-			local errcode = _rc
+			local ng 1
+			capture confirm matrix e(sx2_groups)
+			if !_rc {
+				tempname groups
+				matrix `groups'=e(sx2_groups)
+				local ng=rowsof(`groups')
+			}
+			tempname table
+			forvalues g=1/`ng' {
+				local suffix
+				if `ng'>1 {
+					local suffix _`g'
+					if `groups'[`g',1]<. {
+						di as text "Grouping `g'   bins(" `groups'[`g',1] ")"
+					}
+					else {
+						di as text "Grouping `g'   minfreq(" `groups'[`g',2] ")"
+					}
+				}
+				foreach stat in SX2 SX2_exp X2_iS X2_full X2_S {
+					local name item_fit_`stat'`suffix'
+					matrix `table'=e(`name')
+					if colsof(`table')>1 {
+						m: _display_matrix_as_table("`table'",decimals)
+						return matrix `name' `table'
+					}
+				}
+			}
+			if `ng'>1 return matrix sx2_groups `groups'
+		}
+		local errcode = _rc
+		if `replay' {
 			quietly estimates restore `backup'
 			quietly estimates drop `backup'
-			if `errcode' exit `errcode'
-		
 		}
-	
-		local ncol_temp=colsof(temp)
-		local ncol_temp_SX2_exp=colsof(temp_SX2_exp)
-		if(`ncol_temp'>1){
-			m: _display_matrix_as_table("temp",decimals)
-			if(`ncol_temp_SX2_exp'>1){
-			    m: _display_matrix_as_table("temp_SX2_exp",decimals)
-			}
-			m: _display_matrix_as_table("temp_iS",decimals)
-			m: _display_matrix_as_table("temp_full",decimals)
-			m: _display_matrix_as_table("temp_S",decimals)
-			return matrix item_fit_SX2 temp
- 			if(`ncol_temp_SX2_exp'>1){
-			   return matrix item_fit_SX2_exp temp_SX2_exp
-			}
-			return matrix item_fit_X2_iS temp_iS 
-			return matrix item_fit_X2_full temp_full 
-			return matrix item_fit_X2_S temp_S 
-		}		
-		
+		if `errcode' exit `errcode'
 	}
 	
 end
