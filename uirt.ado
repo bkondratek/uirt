@@ -2222,7 +2222,7 @@ mata:
 
 		if(sum(Q.get(Q.fit_sx2,.))){
 
-			sx2_rows=SX2(Q, cloneG(G), sx2_control, point_Uigc, point_Fg, V)
+			sx2_rows=SX2(Q, G, sx2_control, point_Uigc, point_Fg, V)
 		}
 
 // DIF
@@ -6875,8 +6875,121 @@ mata:
 		}
 	}
 
+
+	// Owned by a single SX2() call. The first n rows are fitted, followed by
+	// positive and negative changes in the same parameter and item order.
+	struct sx2_cache {
+		real matrix P
+		real rowvector weights
+		real colvector viable, active, first, changed
+		real scalar npar, step
+		real matrix analytical
+	}
+
+	void sx2_store_row(struct sx2_cache scalar cache, real scalar row, real rowvector pars,
+			string rowvector model, real rowvector nodes){
+		if(model[1]=="pcm") cache.P[row,.]=f_PiXk_0c(pars,model,nodes')[2,.]
+		else cache.P[row,.]=f_PiXk_01(pars,model,nodes')
+		if(rows(cache.analytical)){
+			cache.analytical[row,1..2]=pars[1..2]
+			if(model[1]=="3plm") cache.analytical[row,3]=pars[3]
+			cache.analytical[row,4..(3+cols(nodes))]=nodes
+		}
+	}
+
+	void sx2_prepare(struct sx2_cache scalar cache, class ITEMS scalar Q, class GROUPS scalar G,
+			real colvector rescaled_fixed, real scalar analytical){
+		class GROUPS scalar Gpar
+		cache.viable=selectindex(Q.get(Q.viable_sx2,.))
+		n=rows(cache.viable)
+		pars=Q.get(Q.pars,cache.viable)
+		models=Q.get(Q.m_curr,cache.viable),strofreal(Q.get(Q.n_cat,cache.viable))
+		K=151
+		base_grid=G.get_quad_GH(K)
+		nodes=*base_grid[1]
+		cache.weights=*base_grid[2]
+		cache.step=10^-3
+		steps=(cache.step,-cache.step)
+
+		// Coordinates follow the full reported V, including non-scoring items.
+		ngpar=2*G.n
+		width=Q.get(Q.n_par,.)
+		last=ngpar:+runningsum(width)
+		cache.npar=last[Q.n]
+		mapping=J(cache.npar,2,0)
+		for(i=1;i<=n;i++){
+			q=cache.viable[i]
+			for(c=1;c<=width[q];c++) mapping[last[q]-width[q]+c,.]=(i,c)
+		}
+
+		// Preserve the original derivative mask and common PCM direction.
+		Cns_matrix=create_long_Cns_matrix(Q,G)[.,1..cache.npar]
+		Cns_ind=colsum(lowertriangle(Cns_matrix'*Cns_matrix))
+		rasch_idx=selectindex((colsum(Cns_matrix):-Cns_ind)':!=0)
+		if(rows(rescaled_fixed)) Cns_ind[rescaled_fixed]=J(1,rows(rescaled_fixed),0)
+		cache.active=selectindex(Cns_ind':==0)
+		shared=select(rasch_idx,mapping[rasch_idx,1]:>0)
+
+		// first[d]..first[d+1]-1 indexes the affected viable rows for direction d.
+		nd=rows(cache.active)
+		cache.first=J(nd+1,1,1)
+		for(d=1;d<=nd;d++){
+			p=cache.active[d]
+			if(p<=ngpar) count=n
+			else if(anyof(rasch_idx,p)) count=rows(shared)
+			else count=(mapping[p,1]>0)
+			cache.first[d+1]=cache.first[d]+count
+		}
+		nchange=cache.first[nd+1]-1
+		cache.changed=J(nchange,1,.)
+		cache.P=J(n+2*nchange,K,.)
+		cache.analytical=J(0,0,.)
+		if(analytical) cache.analytical=J(rows(cache.P),3+K,.)
+		for(i=1;i<=n;i++) sx2_store_row(cache,i,pars[i,.],models[i,.],nodes)
+
+		// Only distribution perturbations need a private group property vector.
+		if(any(cache.active:<=ngpar)){
+			Gpar=cloneG(G)
+			dist=G.get(G.pars,.)
+		}
+		for(d=1;d<=nd;d++){
+			p=cache.active[d]
+			lo=cache.first[d]
+			hi=cache.first[d+1]-1
+			if(hi<lo) continue
+			if(p<=ngpar){
+				cache.changed[lo::hi]=1::n
+				for(h=1;h<=2;h++){
+					dist_h=dist
+					dist_h[p]=dist[p]+steps[h]
+					Gpar.put(Gpar.pars,.,dist_h)
+					pert_quad=Gpar.get_quad_GH(K)
+					for(i=1;i<=n;i++){
+						row=n+(h-1)*nchange+lo+i-1
+						sx2_store_row(cache,row,pars[i,.],models[i,.],*pert_quad[1])
+					}
+				}
+			}
+			else{
+				positions=anyof(rasch_idx,p) ? shared : p
+				for(j=lo;j<=hi;j++){
+					pos=positions[j-lo+1]
+					i=mapping[pos,1]
+					c=mapping[pos,2]
+					cache.changed[j]=i
+					for(h=1;h<=2;h++){
+						par=pars[i,.]
+						par[c]=pars[i,c]+steps[h]
+						sx2_store_row(cache,n+(h-1)*nchange+j,par,models[i,.],nodes)
+					}
+				}
+			}
+		}
+	}
+
 	real matrix SX2(class ITEMS scalar Q, class GROUPS scalar Gx, real matrix controls, pointer matrix point_Uigc, pointer matrix point_Fg, real matrix V){
 
+		struct sx2_cache scalar cache
 		I=Q.n
 		item_indx=select((1::I),Q.get(Q.fit_sx2,.))
 		I_fit=rows(item_indx)
@@ -6897,6 +7010,9 @@ mata:
 			rescaled_fixed = selectindex((create_long_vector(Q,Gx,"cns"):==1) :&
 				(V_rownames[.,2]:!="pcm_a") :& (var:>0) :& (var:<.))
 		}
+
+		sx2_prepare(cache,Q,Gx,rescaled_fixed,sx2_control[6])
+		viable_rows=1::rows(cache.viable)
 
 		sx2_S_Nik_results = sx2_S_Nik(Q.get(Q.viable_sx2,.), point_Uigc, point_Fg)
 		S = *sx2_S_Nik_results[1]
@@ -6919,19 +7035,18 @@ mata:
 		
 			n_est_par_i	= Q.get(Q.n_par,item_indx[i]):-Q.get(Q.n_fix,item_indx[i])
 
-			LW_results=sx2_lord_wingersky(Q, Gx,  item_indx[i], sx2_control)
-			//Eik = *LW_results[1]
-			//PSk = *LW_results[2]
+			order=select(viable_rows,cache.viable:!=item_indx[i])\select(viable_rows,cache.viable:==item_indx[i])
+			LW_results=sx2_lord_wingersky(cache,order,sx2_control)
 						
 			if(sx2_control[3]){ // if_gradient_all
 				v_i_range = (1::rows(V))
-				differentiate_EikPSk_results = differentiate_EikPSk(Q, Gx, item_indx[i], rows(*LW_results[1]), v_i_range, sx2_control, rescaled_fixed)
+				differentiate_EikPSk_results = differentiate_EikPSk(cache, order, rows(*LW_results[1]), v_i_range, sx2_control)
 				v_i = V
 			}
 			else{
 				v_i_range = select((1::rows(V)), V_rownames[.,1]:== Q.get(Q.names,item_indx[i]))
 				if(sx2_control[6]==0){ // if_analytical_dEik
-					differentiate_EikPSk_results = differentiate_EikPSk(Q, Gx, item_indx[i], rows(*LW_results[1]), v_i_range, sx2_control, rescaled_fixed)
+					differentiate_EikPSk_results = differentiate_EikPSk(cache, order, rows(*LW_results[1]), v_i_range, sx2_control)
 				}
 				v_i = V[v_i_range,v_i_range'] // TDL - work out the 1plm case (the issue with common a estimated as sd, and error transfered to the 1st item)
 			}
@@ -7186,51 +7301,26 @@ mata:
 	}
 
 	
-	pointer differentiate_EikPSk(class ITEMS scalar Q, class GROUPS scalar Gx, real scalar item_for_fit, real scalar n_sc, real colvector v_i_range, real colvector sx2_control, real colvector rescaled_fixed){
-
-		long_final_estimates=create_long_vector(Q,Gx,"pars")
-		N_par=rows(long_final_estimates)
-		Cns_matrix=create_long_Cns_matrix(Q,Gx)[.,1..N_par]
-		Cns_ind = colsum(lowertriangle(Cns_matrix'*Cns_matrix))
-		rasch_ind= (colsum(Cns_matrix) :- Cns_ind):!=0
-		rasch_idx = select((1::N_par),rasch_ind')
-		if(rows(rescaled_fixed)) Cns_ind[rescaled_fixed] = J(1,rows(rescaled_fixed),0)
-		if(N_par!=rows(v_i_range)){
-			for(par=1;par<=N_par;par++){
-				if(!anyof(v_i_range,par)){
-					Cns_ind[par]=-1 // effectively skip when explicitly limiting the range of parameters in v_i_range
-				}
-			}
-		}
-
-		class ITEMS scalar Qpar
-		class GROUPS scalar Gpar
-		Qpar=cloneQ(Q)
-		Gpar=cloneG(Gx)
-
-		//perturbation = crit_par*10
-		perturbation = 10^-3
-		perturb_by=(perturbation,-perturbation)'
+	pointer differentiate_EikPSk(struct sx2_cache scalar cache, real colvector order, real scalar n_sc,
+			real colvector v_i_range, real colvector sx2_control){
+		N_par=cache.npar
+		perturbation=cache.step
 		multiply_by=(1,-1)'
-
-		Eik_Jacobian = J(n_sc,N_par,0)
-		PSk_Jacobian = J(n_sc,N_par,0)
-		for(h=1;h<=rows(perturb_by);h++){
-			for(par=1;par<=N_par;par++){
-				if(Cns_ind[par]==0){ // skip fixed parameters + quick 1PL treatment fix
-
-					long_final_estimates_par		= long_final_estimates
-					if(anyof(rasch_idx,par)){
-						long_final_estimates_par[rasch_idx]	= long_final_estimates_par[rasch_idx]:+perturb_by[h]
-					}
-					else{
-						long_final_estimates_par[par]		= long_final_estimates_par[par]:+perturb_by[h]
-					}
-
-					Qpar.put(Qpar.pars,.,uncreate_long_vector(Q, Gx, long_final_estimates_par,0))
-					Gpar.put(Gpar.pars,.,uncreate_long_vector(Q, Gx, long_final_estimates_par,1))
-
-					LW_results = sx2_lord_wingersky(Qpar, Gpar,  item_for_fit, sx2_control)
+		n=rows(order)
+		inverse=J(n,1,.)
+		inverse[order]=1::n
+		Eik_Jacobian=J(n_sc,N_par,0)
+		PSk_Jacobian=J(n_sc,N_par,0)
+		for(h=1;h<=2;h++){
+			offset=n+(h-1)*rows(cache.changed)
+			for(d=1;d<=rows(cache.active);d++){
+				par=cache.active[d]
+				if(N_par==rows(v_i_range) | anyof(v_i_range,par)){
+					idx=order
+					lo=cache.first[d]
+					hi=cache.first[d+1]-1
+					if(hi>=lo) idx[inverse[cache.changed[lo::hi]]]=offset:+(lo::hi)
+					LW_results=sx2_lord_wingersky(cache,idx,sx2_control)
 					Eik_pert = *LW_results[1]
 					PSk_pert = *LW_results[2]
 
@@ -7529,76 +7619,61 @@ mata:
 	}
 	
 
-	pointer sx2_lord_wingersky(class ITEMS  scalar Q, class GROUPS scalar Gx, real scalar item_for_fit, real colvector sx2_control){
-
-		I=Q.n
-		itemselectrange_g 	= select((1::I),Q.get(Q.viable_sx2,.))
-		itemselectrange_g	= select(itemselectrange_g,itemselectrange_g:!=item_for_fit)\item_for_fit
-		parameters_g 		= Q.get(Q.pars,itemselectrange_g)
-		model_curr_asked_g	= Q.get(Q.m_curr,itemselectrange_g),strofreal(Q.get(Q.n_cat,itemselectrange_g))
-		I=rows(parameters_g)
-
-		K=151
-		quad_GH		= Gx.get_quad_GH(K)
-		quadpts 	= *quad_GH[1]
-		P_quadpts	= *quad_GH[2]
-
-		f_PiXk_matrix=J(I,K,.)
-		for(i=1;i<=I;i++){
-			if(model_curr_asked_g[i,1]!="pcm"){
-				f_PiXk_matrix[i,.]=f_PiXk_01(parameters_g[i,.],model_curr_asked_g[i,.],quadpts')
-			}
-			else{
-				f_PiXk_matrix[i,.]=f_PiXk_0c(parameters_g[i,.],model_curr_asked_g[i,.],quadpts')[2,.]
-			}
-		}
+	pointer sx2_lord_wingersky(struct sx2_cache scalar cache, real colvector idx, real colvector sx2_control){
+		I=rows(idx)
+		K=cols(cache.P)
+		P_quadpts=cache.weights
+		focal=cache.P[idx[I],.]
 
 		if(sx2_control[6]){
 			// derivatives necessary to obtain the gradient
-			a = parameters_g[I,1]
-			b = parameters_g[I,2]
-			if(model_curr_asked_g[I,1] != "3plm"){
+			a=cache.analytical[idx[I],1]
+			b=cache.analytical[idx[I],2]
+			quadpts=cache.analytical[idx[I],4..(K+3)]
+			if(cache.analytical[idx[I],3]==.){
 				dTi_Xk = J(2, K, .)
-				PQ = f_PiXk_matrix[I,.] :* (1 :- f_PiXk_matrix[I,.])
+				PQ = focal :* (1 :- focal)
 				dTi_Xk[1,.] = (quadpts :- b) :* PQ // a
 				dTi_Xk[2,.] = -a :* PQ // b
 			}
 			else{
 				dTi_theta = J(3, K, .)
-				c = parameters_g[I,3]
-				PcQ = (f_PiXk_matrix[I,.] :- c) :* (1 :- f_PiXk_matrix[I,.])
+				c = cache.analytical[idx[I],3]
+				PcQ = (focal :- c) :* (1 :- focal)
 				dTi_Xk[1,.] = (quadpts :- b) :* PcQ // a
 				dTi_Xk[2,.] = -a :* (1 :- c) :* PcQ // b
-				dTi_Xk[3,.] = 1 :- (f_PiXk_matrix[I,.] :- c) :/ (1 :- c) // c
+				dTi_Xk[3,.] = 1 :- (focal :- c) :/ (1 :- c) // c
 			}
 		}
 
 		Sk_less=J(I+1,K,1)
-		Sk_less[1,]=(1:-f_PiXk_matrix[1,])
-		Sk_less[2,]=f_PiXk_matrix[1,]
+		Pi=cache.P[idx[1],.]
+		Sk_less[1,]=(1:-Pi)
+		Sk_less[2,]=Pi
 		for(i=2;i<=I-1;i++){
+			Pi=cache.P[idx[i],.]
 			current=Sk_less[1,]
-			Sk_less[1,]=current :*(1:-f_PiXk_matrix[i,])
+			Sk_less[1,]=current :*(1:-Pi)
 			for(s=2;s<=i;s++){
 				previous=current
 				current=Sk_less[s,]
-				Sk_less[s,]=  ( previous :*f_PiXk_matrix[i,] ) :+ ( current :*(1:-f_PiXk_matrix[i,]) )
+				Sk_less[s,]=  ( previous :*Pi ) :+ ( current :*(1:-Pi) )
 			}
 			previous=current
-			Sk_less[i+1,]= ( previous :*f_PiXk_matrix[i,] )
+			Sk_less[i+1,]= ( previous :*Pi )
 		}
 
 		Sk_all=Sk_less
 		for(i=I;i<=I;i++){
 			current=Sk_all[1,]
-			Sk_all[1,]= current :*(1:-f_PiXk_matrix[i,])
+			Sk_all[1,]= current :*(1:-focal)
 			for(s=2;s<=i;s++){
 				previous=current
 				current=Sk_all[s,]
-				Sk_all[s,]= ( previous :*f_PiXk_matrix[i,] ) :+ ( current :*(1:-f_PiXk_matrix[i,]) )
+				Sk_all[s,]= ( previous :*focal ) :+ ( current :*(1:-focal) )
 			}
 			previous=current
-			Sk_all[i+1,]=  ( previous :*f_PiXk_matrix[i,] )
+			Sk_all[i+1,]=  ( previous :*focal )
 		}
 
 		Sk_all = rowsum(P_quadpts :* Sk_all) // i+1 corresponds to i in Eik; Denominator of Eik
@@ -7606,7 +7681,7 @@ mata:
 		Eik=J(I-1,1,.)
 		dEik = J(I-1, rows(dTi_Xk), .)
 		for(i=1;i<=I-1;i++){
-			N_Eik = rowsum(P_quadpts :* (f_PiXk_matrix[I,.] :* Sk_less[i,.]) )
+			N_Eik = rowsum(P_quadpts :* (focal :* Sk_less[i,.]) )
 			D_Eik = Sk_all[i+1,.]
 			Eik[i] = N_Eik / D_Eik
 			if(sx2_control[6]){
@@ -7645,7 +7720,7 @@ mata:
 		}
 
 		// observed score counts - they are the same for all items and we use them for weighting (NOT excluding 0 and max score)
-		n_sc=rows(viable_for_sx2)+1
+		n_sc=sum(viable_for_sx2)+1 // scores run from zero to the number of viable items
 		Nik_obs=J(n_sc,1,0)
 		scores=(0::n_sc-1)
 		for(i=1;i<=n_sc;i++){
